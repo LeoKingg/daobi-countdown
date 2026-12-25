@@ -453,7 +453,7 @@ function renderTopHeader(showRunMeta: boolean): string {
              <div class="cash-pill">¥${cashStatToYuan(s.stats.cash).toLocaleString('zh-CN')}</div>`
           : `<div class="day-pill" id="secret-brand-trigger">🔥 倒闭倒计时</div>
              <button class="shop-preview-pill" id="btn-open-settings" title="修改店名与挑战口令">
-               🪧 ${escapeHtml(ctx.customShopName.slice(0, 8))} · #${ctx.seedInput}
+               ⚔️ #${ctx.seedInput}
              </button>`
       }
       <div class="icon-actions">
@@ -474,28 +474,37 @@ function renderTopHeader(showRunMeta: boolean): string {
 }
 
 function renderStartScreen(): string {
+  const pack = currentPack();
   const saved = loadActiveRun();
   const profile = loadPlayerProfile();
   const unlockedCore = CORE_ENDING_KEYS.filter((k) => profile.unlockedEndings.includes(k));
+
+  // 首屏实时动态漫画门店舞台：切店型、改店名瞬间同步到门头招牌！
+  const previewState = createInitialState(pack, {
+    shopName: ctx.customShopName || pack.defaultNames[0],
+    seedCode: ctx.seedInput,
+  });
+  const previewNpc =
+    pack.events.find((e) => e.avatarKey === 'cat') ?? pack.events[0] ?? null;
 
   return `
     ${renderTopHeader(false)}
     <main class="start-v3">
       <section class="hero-v3">
-        <span class="hero-stamp">极简爆梗 · 海克斯外挂</span>
-        <h1 class="hero-v3-title" id="hero-title-tap">倒闭倒计时</h1>
+        <div class="hero-v3-row">
+          <h1 class="hero-v3-title" id="hero-title-tap">倒闭倒计时</h1>
+          <span class="hero-pill-tag">街边漫画 · 海克斯</span>
+        </div>
         <p class="hero-v3-tagline">
-          4 项血槽<strong>别归零</strong>，扛过 30 天或攒满 <strong>¥100,000</strong> 上市！
+          4 项血槽<strong>别归零</strong>，扛满 30 天或攒 <strong>¥100,000</strong> 上市！
         </p>
-        <div class="dex-strip">
-          <span>📖 结局图鉴 ${unlockedCore.length}/${CORE_ENDING_KEYS.length}${profile.bestDays > 0 ? ` · 最高${profile.bestDays}天` : ''}</span>
-          <div class="dex-dots" aria-label="结局收集进度">
-            ${CORE_ENDING_KEYS.map((k) => {
-              const hit = profile.unlockedEndings.includes(k);
-              const isWin = k === 'survived_30' || k === 'cash_max';
-              return `<span class="dex-dot ${hit ? (isWin ? 'win' : 'unlocked') : ''}"></span>`;
-            }).join('')}
-          </div>
+      </section>
+
+      <section class="start-stage-card" aria-label="门店实景预览">
+        ${renderShopScene(previewState, pack, previewNpc)}
+        <div class="start-stage-footer">
+          <span>${pack.sceneType === 'bbq' ? '🌙' : '☀️'} 招牌：<strong>${escapeHtml(ctx.customShopName || pack.defaultNames[0])}</strong></span>
+          <button class="mini-btn" id="btn-inline-rename">✏️ 改店名</button>
         </div>
       </section>
 
@@ -511,7 +520,18 @@ function renderStartScreen(): string {
         ).join('')}
       </section>
 
-      <div style="display:flex;flex-direction:column;gap:8px;margin-top:auto;">
+      <div class="dex-strip">
+        <span>📖 结局图鉴 ${unlockedCore.length}/${CORE_ENDING_KEYS.length}${profile.bestDays > 0 ? ` · 最高${profile.bestDays}天` : ''}</span>
+        <div class="dex-dots" aria-label="结局收集进度">
+          ${CORE_ENDING_KEYS.map((k) => {
+            const hit = profile.unlockedEndings.includes(k);
+            const isWin = k === 'survived_30' || k === 'cash_max';
+            return `<span class="dex-dot ${hit ? (isWin ? 'win' : 'unlocked') : ''}"></span>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="start-cta-group">
         ${
           saved
             ? `<button class="resume-btn" id="btn-resume">
@@ -575,11 +595,23 @@ function renderAugmentOverlay(s: GameState): string {
   const offer = getPendingAugmentOffer(s);
   if (!offer) return '';
 
-  const tierLabel = {
-    prismatic: '🌈 彩外挂',
-    gold: '🟡 金外挂',
-    silver: '⚪ 银外挂',
-  };
+  const tierMeta = {
+    prismatic: {
+      badge: '🌈 彩色棱镜',
+      title: '🌈 彩色棱镜局 · 三选一',
+      sub: '本轮 3 个全是顶级彩色外挂，选出你的核心流派！',
+    },
+    gold: {
+      badge: '🟡 金色强化',
+      title: '🟡 金色海克斯局 · 三选一',
+      sub: '本轮 3 个全是金色流派外挂，自由搭配套娃！',
+    },
+    silver: {
+      badge: '⚪ 银色强化',
+      title: '⚪ 银色海克斯局 · 三选一',
+      sub: '本轮 3 个全是实用银色护航，稳住前期节奏！',
+    },
+  }[offer.tier];
 
   const cardsHtml = offer.choices
     .map((id) => {
@@ -589,7 +621,7 @@ function renderAugmentOverlay(s: GameState): string {
         <button class="augment-card ${aug.tier}" data-aug-pick="${aug.id}">
           <div class="augment-card-top">
             <span class="augment-name">${aug.icon} ${escapeHtml(aug.name)}</span>
-            <span class="augment-tier-pill">${tierLabel[aug.tier]}</span>
+            <span class="augment-tier-pill">${escapeHtml(aug.buildTag)}</span>
           </div>
           <div class="augment-desc">${escapeHtml(aug.desc)}</div>
         </button>
@@ -599,14 +631,15 @@ function renderAugmentOverlay(s: GameState): string {
 
   return `
     <div class="augment-overlay" id="augment-overlay">
-      <div class="augment-sheet">
+      <div class="augment-sheet tier-${offer.tier}">
         <div class="augment-header">
-          <span class="augment-kicker">✨ 第 ${offer.day} 天 · 挑一个海克斯外挂</span>
-          <h2 class="augment-title">白捡 1 个离谱外挂！</h2>
+          <span class="augment-kicker">✨ 第 ${offer.day} 天 · ${tierMeta.badge}</span>
+          <h2 class="augment-title">${tierMeta.title}</h2>
+          <p class="augment-sub">${tierMeta.sub}</p>
         </div>
         <div class="augment-cards">${cardsHtml}</div>
         <button class="reroll-btn" id="btn-reroll-aug" ${offer.rerollsLeft <= 0 ? 'disabled' : ''}>
-          ${offer.rerollsLeft > 0 ? `🎲 免费刷新手气（剩 ${offer.rerollsLeft} 次）` : '🎲 本轮刷新已用完，选一个开干'}
+          ${offer.rerollsLeft > 0 ? `🎲 同品阶免费刷新（剩 ${offer.rerollsLeft} 次）` : '🎲 本轮刷新已用完，选一个开干'}
         </button>
       </div>
     </div>
@@ -615,7 +648,14 @@ function renderAugmentOverlay(s: GameState): string {
 
 function renderComicPopBanner(s: GameState): string {
   const res = s.lastResolution;
-  if (!res) return '';
+  if (!res) {
+    return `
+      <div class="comic-strip-bar idle">
+        <span class="comic-pop-tag">📢 开业首日</span>
+        <span class="comic-pop-text">左右滑卡接客赚钱，第 3 天解锁首个海克斯外挂！</span>
+      </div>
+    `;
+  }
 
   const deltaHtml = STAT_KEYS.map((k) => {
     const v = res.deltas[k];
@@ -633,12 +673,12 @@ function renderComicPopBanner(s: GameState): string {
   const tag =
     res.action === 'flip'
       ? res.viral
-        ? '💥 掀桌爆上热搜！'
-        : '💀 掀桌砸坏设备！'
+        ? '💥 掀桌爆上热搜'
+        : '💀 掀桌砸坏设备'
       : res.rollKind === 'crit'
-        ? '💥 豪赌暴击翻倍！'
+        ? '💥 赌狗暴击×2'
         : res.rollKind === 'backfire'
-          ? '💀 贪心翻车了！'
+          ? '💀 赌狗翻车了'
           : `DAY${res.day} · ${escapeHtml(res.choiceLabel)}`;
 
   const combos =
@@ -649,7 +689,7 @@ function renderComicPopBanner(s: GameState): string {
       : '';
 
   return `
-    <div class="comic-pop-banner ${tone}">
+    <div class="comic-strip-bar ${tone}">
       <div class="comic-pop-top">
         <span class="comic-pop-tag">${tag}</span>
         <div class="comic-pop-deltas">${deltaHtml}</div>
@@ -772,11 +812,11 @@ function renderPlayingScreen(): string {
 
         <div class="choice-buttons">
           <button class="choice-btn left-btn" id="btn-left">
-            <span class="choice-dir">← 左滑<span class="kbd-only"> / A</span>${leftRisky ? `<span class="risk-badge">🎲赌一把</span>` : ''}</span>
+            <span class="choice-dir">← 左滑<span class="kbd-only"> / A</span>${leftRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
             <span class="choice-label">${escapeHtml(ev.left.label)}</span>
           </button>
           <button class="choice-btn right-btn" id="btn-right">
-            <span class="choice-dir">右滑<span class="kbd-only"> / D</span> →${rightRisky ? `<span class="risk-badge">🎲赌一把</span>` : ''}</span>
+            <span class="choice-dir">右滑<span class="kbd-only"> / D</span> →${rightRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
             <span class="choice-label">${escapeHtml(ev.right.label)}</span>
           </button>
         </div>
@@ -1092,6 +1132,7 @@ function bindEvents(): void {
   };
   document.getElementById('btn-open-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-tune-icon')?.addEventListener('click', openSettings);
+  document.getElementById('btn-inline-rename')?.addEventListener('click', openSettings);
   document.getElementById('settings-backdrop')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) {
       ctx.settingsDrawerOpen = false;

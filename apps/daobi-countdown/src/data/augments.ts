@@ -1,14 +1,14 @@
 import type { AugmentDef } from './types';
 
 export const AUGMENT_POOL: AugmentDef[] = [
-  // ==================== 🌈 PRISMATIC (彩色 · 彻底改写玩法) ====================
+  // ==================== 🌈 PRISMATIC (彩色 · 6 个 · 彻底改写玩法) ====================
   {
     id: 'hex_gambler',
     name: '赌狗狂欢',
     tier: 'prismatic',
     icon: '🎲',
     buildTag: '暴击流',
-    desc: '所有进账 50% 直接翻倍，50% 翻车倒扣！',
+    desc: '所有进账变豪赌：50% 暴击翻倍，50% 翻车倒扣！',
   },
   {
     id: 'hex_black_red',
@@ -42,8 +42,16 @@ export const AUGMENT_POOL: AugmentDef[] = [
     buildTag: '速通流',
     desc: '立刻到账 ¥25,000，每 5 天额外还债 ¥6,000！',
   },
+  {
+    id: 'hex_golden_touch',
+    name: '点石成金',
+    tier: 'prismatic',
+    icon: '✨',
+    buildTag: '印钞流',
+    desc: '所有现金进账永久额外暴涨 +35%！',
+  },
 
-  // ==================== 🟡 GOLD (金色 · 套娃放大器) ====================
+  // ==================== 🟡 GOLD (金色 · 6 个 · 流派套娃放大器) ====================
   {
     id: 'hex_pdd_discount',
     name: '拼多多砍一刀',
@@ -54,11 +62,11 @@ export const AUGMENT_POOL: AugmentDef[] = [
   },
   {
     id: 'hex_lucky_dice',
-    name: '欧皇附体',
+    name: '好运锦鲤',
     tier: 'gold',
     icon: '🍀',
     buildTag: '欧皇流',
-    desc: '豪赌选项暴击率翻倍，翻车率暴降！',
+    desc: '花钱或受气时 35% 捡钱 +¥6k（赌狗胜率飙升）！',
   },
   {
     id: 'hex_boss_hunter',
@@ -66,7 +74,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     tier: 'gold',
     icon: '📱',
     buildTag: '爆梗流',
-    desc: '每过 Boss 日或连锁事件，白领 ¥10,000！',
+    desc: '每过交租大考或连锁事件，白领 ¥10,000！',
   },
   {
     id: 'hex_street_cat',
@@ -84,8 +92,16 @@ export const AUGMENT_POOL: AugmentDef[] = [
     buildTag: '稳健流',
     desc: '每次花钱或稳妥选择，返现 ¥4,000！',
   },
+  {
+    id: 'hex_traffic_king',
+    name: '网红打卡地',
+    tier: 'gold',
+    icon: '👑',
+    buildTag: '网红流',
+    desc: '口碑 ≥ 65 时，每天打烊躺赚 ¥4,000！',
+  },
 
-  // ==================== ⚪ SILVER (银色 · 一眼懂的护航) ====================
+  // ==================== ⚪ SILVER (银色 · 6 个 · 一眼懂的护航) ====================
   {
     id: 'hex_startup_grant',
     name: '创业补贴',
@@ -125,6 +141,14 @@ export const AUGMENT_POOL: AugmentDef[] = [
     icon: '🛟',
     buildTag: '保命流',
     desc: '本局救急续命机会额外 +1 次！',
+  },
+  {
+    id: 'hex_steady_hands',
+    name: '稳扎稳打',
+    tier: 'silver',
+    icon: '🧤',
+    buildTag: '小费流',
+    desc: '每天打烊稳定多赚 ¥2,000 熟客小费！',
   },
 ];
 

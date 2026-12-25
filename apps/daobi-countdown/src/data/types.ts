@@ -154,6 +154,7 @@ export interface AugmentDef {
 
 export interface AugmentOffer {
   day: number;
+  tier: AugmentTier;
   choices: string[];
   rerollsLeft: number;
 }

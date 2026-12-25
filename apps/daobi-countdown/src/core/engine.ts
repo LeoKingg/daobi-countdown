@@ -2,6 +2,7 @@ import { AUGMENT_POOL, getAugmentById } from '../data/augments';
 import type {
   AugmentDef,
   AugmentOffer,
+  AugmentTier,
   Choice,
   EndingKey,
   GameEvent,
@@ -48,37 +49,58 @@ export const CORE_ENDING_KEYS: EndingKey[] = [
   'cash_max',
 ];
 
+/**
+ * 正统海克斯定色规则：同一轮 3 选 1 必须 100% 同品阶（全银 / 全金 / 全彩），
+ * 免费刷新也严格保持同一品阶，真正让玩家纠结流派而非无脑选高色！
+ */
+function rollOfferTier(day: number, rngState: number): { tier: AugmentTier; nextState: number } {
+  const step = nextRandom(rngState);
+  let tier: AugmentTier;
+  if (day <= 5) {
+    // 前期：45% 银 / 40% 金 / 15% 彩（偶尔天胡彩色开局超爽！）
+    tier = step.value < 0.45 ? 'silver' : step.value < 0.85 ? 'gold' : 'prismatic';
+  } else if (day <= 14) {
+    // 中期：15% 银 / 50% 金 / 35% 彩
+    tier = step.value < 0.15 ? 'silver' : step.value < 0.65 ? 'gold' : 'prismatic';
+  } else {
+    // 后期：45% 金 / 55% 彩
+    tier = step.value < 0.45 ? 'gold' : 'prismatic';
+  }
+  return { tier, nextState: step.nextState };
+}
+
 function createAugmentOffer(
   day: number,
   owned: string[],
   exclude: string[],
-  rngState: number
+  rngState: number,
+  forcedTier?: AugmentTier
 ): { offer: AugmentOffer; nextState: number } {
   let state = rngState;
-  const tierRoll = nextRandom(state);
-  state = tierRoll.nextState;
-  const preferredTiers: Array<'prismatic' | 'gold' | 'silver'> =
-    day >= 18
-      ? tierRoll.value < 0.6
-        ? ['prismatic', 'gold', 'prismatic']
-        : ['gold', 'prismatic', 'gold']
-      : tierRoll.value < 0.45
-        ? ['prismatic', 'gold', 'silver']
-        : ['gold', 'silver', 'prismatic'];
+  let tier: AugmentTier;
+  if (forcedTier) {
+    tier = forcedTier;
+  } else {
+    const rolled = rollOfferTier(day, state);
+    tier = rolled.tier;
+    state = rolled.nextState;
+  }
+
+  // 若该品阶剩余未拥有不足 3 张，则按同阶优先再补近阶
+  const sameTierFresh = AUGMENT_POOL.filter(
+    (a) => a.tier === tier && !owned.includes(a.id) && !exclude.includes(a.id)
+  );
+  const sameTierAny = AUGMENT_POOL.filter((a) => a.tier === tier && !owned.includes(a.id));
+  const fallbackAny = AUGMENT_POOL.filter((a) => !owned.includes(a.id));
 
   const picked: string[] = [];
-  for (const tier of preferredTiers) {
-    const candidates = AUGMENT_POOL.filter(
-      (a) =>
-        a.tier === tier &&
-        !owned.includes(a.id) &&
-        !exclude.includes(a.id) &&
-        !picked.includes(a.id)
-    );
-    const fallback = AUGMENT_POOL.filter(
-      (a) => !owned.includes(a.id) && !picked.includes(a.id)
-    );
-    const pool = candidates.length > 0 ? candidates : fallback;
+  for (let i = 0; i < 3; i += 1) {
+    const pool =
+      sameTierFresh.filter((a) => !picked.includes(a.id)).length > 0
+        ? sameTierFresh.filter((a) => !picked.includes(a.id))
+        : sameTierAny.filter((a) => !picked.includes(a.id)).length > 0
+          ? sameTierAny.filter((a) => !picked.includes(a.id))
+          : fallbackAny.filter((a) => !picked.includes(a.id));
     if (pool.length === 0) break;
     const step = nextRandom(state);
     state = step.nextState;
@@ -87,7 +109,7 @@ function createAugmentOffer(
   }
 
   return {
-    offer: { day, choices: picked, rerollsLeft: 1 },
+    offer: { day, tier, choices: picked, rerollsLeft: 1 },
     nextState: state,
   };
 }
@@ -103,7 +125,8 @@ export function rerollAugmentOffer(state: GameState): GameState {
     offer.day,
     state.augments,
     offer.choices,
-    state.rngState
+    state.rngState,
+    offer.tier // 刷新严格保持同一品阶！
   );
   return {
     ...state,
@@ -185,12 +208,12 @@ export function cashStatToYuan(cashStat: number): number {
 }
 
 /**
- * 明确标注高风险豪赌选项，UI 直接亮出「🎲 赌一把」徽章，杜绝暗箱翻车感
+ * 仅在玩家主动装备了「🎲赌狗狂欢」海克斯时，赚钱选项才会变成明牌豪赌！
+ * 普通滑卡不再突兀冒出“赌一把”打断节奏。
  */
 export function isRiskyChoice(choice: Choice, state: GameState): boolean {
   const rawCash = choice.effects.cash ?? 0;
-  if (state.augments.includes('hex_gambler') && rawCash > 0) return true;
-  return rawCash >= 12;
+  return state.augments.includes('hex_gambler') && rawCash > 0;
 }
 
 function hydrateSponsorText(text: string, pack: ShopPack): string {
@@ -459,12 +482,12 @@ export function applyChoice(
   let rollKind: 'crit' | 'backfire' | 'normal' | undefined;
   let resultText = choice.resultText;
 
-  // 1. 豪赌暴击 / 翻车判定（明牌标注）
+  // 1. 赌狗狂欢外挂触发（仅当玩家主动选了「🎲赌狗狂欢」流派，不再突兀暗算普通玩家！）
   const rawCash = effectiveEffects.cash ?? 0;
   if (hasAug('hex_gambler') && rawCash > 0) {
     const gRoll = nextRandom(rngState);
     rngState = gRoll.nextState;
-    const winThreshold = hasAug('hex_lucky_dice') ? 0.68 : 0.5;
+    const winThreshold = hasAug('hex_lucky_dice') ? 0.7 : 0.5;
     if (gRoll.value < winThreshold) {
       rollKind = 'crit';
       effectiveEffects.cash = Math.round(rawCash * 2);
@@ -475,27 +498,6 @@ export function applyChoice(
       effectiveEffects.cash = -Math.max(4, Math.round(rawCash * 0.45));
       augmentTriggers.push('🎲赌狗翻车');
       resultText = `💀 赌狗翻车倒扣！${resultText}`;
-    }
-  } else if (rawCash >= 12) {
-    let critChance = 0.26;
-    let backfireChance = 0.32;
-    if (hasAug('hex_lucky_dice')) {
-      critChance = 0.5;
-      backfireChance = 0.1;
-    }
-    const roll = nextRandom(rngState);
-    rngState = roll.nextState;
-    if (roll.value < critChance) {
-      rollKind = 'crit';
-      effectiveEffects.cash = Math.round(rawCash * 1.6);
-      resultText = `💥 豪赌暴击大赚！${resultText}`;
-    } else if (roll.value < critChance + backfireChance) {
-      rollKind = 'backfire';
-      effectiveEffects.cash = -Math.max(8, Math.round(rawCash * 0.75));
-      effectiveEffects.sanity = (effectiveEffects.sanity ?? 0) - 6;
-      resultText = `💀 贪心翻车！计划出意外反而倒贴一笔！`;
-    } else {
-      rollKind = 'normal';
     }
   }
 
@@ -553,6 +555,34 @@ export function applyChoice(
     const saved = Math.max(1, Math.round(Math.abs(cardSanDelta) * 0.5));
     nextStats.sanity = clampStat(nextStats.sanity + saved);
     augmentTriggers.push(`🛡️厚脸皮+${saved}`);
+  }
+
+  // ✨ 点石成金：所有正面现金进账永久 +35%
+  if (hasAug('hex_golden_touch') && cardCashDelta > 0) {
+    const bonus = Math.max(2, Math.round(cardCashDelta * 0.35));
+    nextStats.cash = clampStat(nextStats.cash + bonus);
+    augmentTriggers.push(`✨点石成金+¥${bonus}k`);
+  }
+
+  // 🍀 好运锦鲤：花钱或受气时 35% 触发意外发财 +¥6k
+  if (hasAug('hex_lucky_dice') && (cardCashDelta < 0 || cardSanDelta < 0)) {
+    const lRoll = nextRandom(rngState);
+    rngState = lRoll.nextState;
+    if (lRoll.value < 0.35) {
+      nextStats.cash = clampStat(nextStats.cash + 6);
+      augmentTriggers.push('🍀锦鲤捡钱+¥6k');
+    }
+  }
+
+  // 👑 网红打卡地：口碑 ≥ 65 时每天躺赚 ¥4k
+  if (hasAug('hex_traffic_king') && nextStats.rep >= 65) {
+    nextStats.cash = clampStat(nextStats.cash + 4);
+    augmentTriggers.push('👑网红分成+¥4k');
+  }
+
+  // 🧤 稳扎稳打：每天稳定多赚 ¥2k 熟客小费
+  if (hasAug('hex_steady_hands')) {
+    nextStats.cash = clampStat(nextStats.cash + 2);
   }
 
   // 🧹 强迫症拖把：每 2 天自动打扫 +3 卫生

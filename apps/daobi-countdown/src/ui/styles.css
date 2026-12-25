@@ -114,6 +114,8 @@ body {
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.3px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .day-pill.boss {
@@ -1447,44 +1449,111 @@ body {
   text-overflow: ellipsis;
 }
 
-/* 极简首屏 */
+/* 极简高观赏性首屏（零留白 + 实景动态漫画门店） */
 .start-v3 {
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  padding: 8px 14px 16px;
-  gap: 12px;
+  justify-content: space-between;
+  padding: 6px 14px 14px;
+  gap: 10px;
   overflow-y: auto;
 }
 
 .hero-v3 {
   background: var(--card-bg);
-  border: 3px solid var(--ink);
-  border-radius: 20px;
-  padding: 24px 14px 12px;
-  box-shadow: var(--shadow);
-  text-align: center;
-  position: relative;
+  border: 2.8px solid var(--ink);
+  border-radius: 16px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.hero-v3-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .hero-v3-title {
-  margin: 4px 0 4px;
-  font-size: 28px;
+  margin: 0;
+  font-size: 25px;
   font-weight: 900;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
   line-height: 1.15;
 }
 
+.hero-pill-tag {
+  background: var(--secondary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  white-space: nowrap;
+}
+
 .hero-v3-tagline {
-  margin: 0 0 10px;
-  font-size: 13.5px;
+  margin: 5px 0 0;
+  font-size: 12.8px;
   font-weight: 700;
   color: var(--ink-soft);
 }
 
 .hero-v3-tagline strong {
   color: var(--secondary);
+}
+
+.start-stage-card {
+  position: relative;
+  flex-shrink: 0;
+  background: var(--card-bg);
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.start-stage-card .shop-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 192px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.start-stage-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  background: rgba(31, 27, 24, 0.86);
+  color: #fde047;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid #fde047;
+}
+
+.start-stage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: #fef3c7;
+  border-top: 2.2px solid var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.start-cta-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .shop-preview-pill {
@@ -1570,35 +1639,54 @@ body {
   box-shadow: none;
 }
 
-/* 门店漫画浮空反馈气泡（替代占空间的 live-ticker） */
+/* 门店下方一体式漫画快讯栏（不盖招牌，消除留白） */
 .scene-stage-v3 {
-  position: relative;
   padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.comic-pop-banner {
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 4px;
-  z-index: 6;
-  background: rgba(255, 253, 248, 0.94);
-  border: 2px solid var(--ink);
-  border-radius: 10px;
-  padding: 4px 8px;
+.comic-strip-bar {
+  background: var(--card-bg);
+  border: 2.2px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 10px;
   box-shadow: 2.5px 2.5px 0 var(--ink);
-  animation: popBounceIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
+  animation: popBounceIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.comic-pop-banner.crit {
+.comic-strip-bar.idle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fffbeb;
+}
+
+.comic-strip-bar.crit {
   background: #fef9c3;
   border-color: #ca8a04;
 }
 
-.comic-pop-banner.backfire {
+.comic-strip-bar.backfire {
   background: #fee2e2;
   border-color: #dc2626;
+}
+
+/* 同色海克斯定阶仪式感边框 */
+.augment-sheet.tier-prismatic {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px #f472b6, 0 14px 36px rgba(124, 58, 237, 0.4);
+}
+
+.augment-sheet.tier-gold {
+  border-color: #d97706;
+  box-shadow: 0 0 0 3px #fde047, 0 14px 36px rgba(217, 119, 6, 0.35);
+}
+
+.augment-sheet.tier-silver {
+  border-color: #475569;
+  box-shadow: 0 0 0 3px #cbd5e1, 0 14px 36px rgba(71, 85, 105, 0.3);
 }
 
 @keyframes popBounceIn {

@@ -6,6 +6,7 @@
 - **零运行时 API 成本**：核心玩法必须 100% 前端确定性/本地运行，禁止强依赖外部付费 LLM API。
 - **零外部字体/CDN 依赖**：使用系统级中文字体栈（防中文方框 `□□□`），所有构建产物必须支持相对路径 `base: './'` 离线/ZIP 打包。
 - **优先复用共享内核**：新作品应直接从 `packages/shared-*` 引入随机数、音频/BGM、二维码/海报、变现适配和平台壳能力，严禁重复造轮子。
+- **善用优秀开源项目，拒绝重复造轮子**：凡是能在成熟、优秀的开源项目里直接复用或借鉴（引擎、物理/动画、剧情脚本、音效合成、UI/交互范式等），优先借鉴或引入，绝不从零自己硬造轮子。
 
 ## 2. 过审与 C 端纯净铁律
 - **严禁向普通玩家露出内部/开发/招商词**：`npm run lint:copy` 会自动拦截 `0 API`、`B端`、`换皮演示`、`激励点位`、`演示免广告`、`测试版` 等词。
@@ -34,6 +35,6 @@ npm run check            # 一键跑完上述全部发版前门禁
 - `apps/<作品>/DESIGN.md`：视觉契约（修改 UI 前必读，防止退化成默认后台风）
 - `.github/workflows/ci-deploy.yml`：Push 到 `main` 自动跑全量门禁并部署 GitHub Pages
 - `packages/`：跨作品共享内核（`shared-rng`、`shared-audio`、`shared-poster`、`shared-monetization`、`shared-platform`）
-- `apps/daobi-countdown/`：作品 01《倒闭倒计时》（v2.0 海克斯大乱斗 + 动态 BGM）
+- `apps/daobi-countdown/`：作品 01《倒闭倒计时》（v3.0 极简爆梗 + 同色海克斯 + 动态 BGM）
 - `apps/_template-h5/`：新作品 10 秒开坑模板（自带 `DESIGN.md`）
 - `scripts/`：脱敏词扫描、多作品打包脚本

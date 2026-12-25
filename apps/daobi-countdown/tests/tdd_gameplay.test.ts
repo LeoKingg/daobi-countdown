@@ -12,10 +12,11 @@ import {
   rerollAugmentOffer,
   selectAugment,
 } from '../src/core/engine';
+import { getAugmentById } from '../src/data/augments';
 import { getPackById } from '../src/data/packs';
 import type { GameState } from '../src/data/types';
 
-describe('Seam 1: 极简交租节奏与明牌豪赌博弈', () => {
+describe('Seam 1: 极简交租节奏与无突兀豪赌（仅赌狗海克斯触发）', () => {
   it('日常不暗扣房租，仅在每 5 天交租日统一结算，资本对赌额外还债', () => {
     expect(getDailyUpkeep(1)).toBe(0);
     expect(getDailyUpkeep(4)).toBe(0);
@@ -30,65 +31,87 @@ describe('Seam 1: 极简交租节奏与明牌豪赌博弈', () => {
       ...state,
       day: 1,
       stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
-      currentEventId: 'mt_06_secret_recipe', // left: cash 0
+      currentEventId: 'mt_06_secret_recipe',
     };
     const next = applyChoice(state, pack, 'left');
     expect(next.stats.cash).toBe(50);
     expect(next.lastResolution?.upkeepPaid).toBe(0);
   });
 
-  it('高利润选项明牌标出「赌一把」，按确定性随机触发暴击、常规或翻车倒扣', () => {
+  it('普通局滑卡不会突兀触发“赌一把”；仅在主动装配「赌狗狂欢」海克斯后变为豪赌暴击/翻车', () => {
     const pack = getPackById('milktea');
-    const seen = new Map<string, number>();
-    const sampleState = createInitialState(pack, { seedCode: '1000' });
     const ev = pack.events.find((e) => e.id === 'mt_01_expired_boba')!;
-    expect(isRiskyChoice(ev.right, sampleState)).toBe(true);
-    expect(isRiskyChoice(ev.left, sampleState)).toBe(false);
+    const normalState = createInitialState(pack, { seedCode: '1000' });
+    expect(isRiskyChoice(ev.right, normalState)).toBe(false);
 
-    for (let i = 1000; i < 1045; i += 1) {
-      let state = createInitialState(pack, { seedCode: String(i) });
-      state = {
-        ...state,
+    // 普通局确定性结算，绝不会随机翻车
+    const normalAfter = applyChoice(
+      {
+        ...normalState,
         day: 2,
         stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
         currentEventId: 'mt_01_expired_boba',
+      },
+      pack,
+      'right'
+    );
+    expect(normalAfter.lastResolution?.rollKind).toBeUndefined();
+    expect(normalAfter.stats.cash).toBeGreaterThan(50);
+
+    // 装备「赌狗狂欢」后，进账选项明确标记 isRiskyChoice=true 并按 50/50 触发暴击或翻车
+    const gamblerState: GameState = { ...normalState, augments: ['hex_gambler'] };
+    expect(isRiskyChoice(ev.right, gamblerState)).toBe(true);
+
+    const seen = new Set<string>();
+    for (let i = 1000; i < 1030; i += 1) {
+      const s: GameState = {
+        ...createInitialState(pack, { seedCode: String(i) }),
+        day: 2,
+        augments: ['hex_gambler'],
+        stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
+        currentEventId: 'mt_01_expired_boba',
       };
-      const next = applyChoice(state, pack, 'right');
-      const kind = next.lastResolution?.rollKind ?? 'none';
-      if (!seen.has(kind)) {
-        seen.set(kind, next.stats.cash);
+      const next = applyChoice(s, pack, 'right');
+      if (next.lastResolution?.rollKind) {
+        seen.add(next.lastResolution.rollKind);
       }
     }
-
     expect(seen.has('crit')).toBe(true);
-    expect(seen.has('normal')).toBe(true);
     expect(seen.has('backfire')).toBe(true);
-    expect(seen.get('crit')!).toBeGreaterThan(seen.get('normal')!);
-    expect(seen.get('backfire')!).toBeLessThan(50);
   });
 });
 
-describe('Seam 2: 开局零弹窗 + Day 3 抽海克斯 + 真·套娃联动', () => {
-  it('开局第 1 天零弹窗直接开滑，第 3 天弹出 3 选 1 海克斯并支持免费刷新', () => {
+describe('Seam 2: 开局零弹窗 + 同色同品阶海克斯三选一 + 真·套娃联动', () => {
+  it('第 3 天海克斯 3 选 1 必须 100% 同品阶，且免费刷新后依然保持同一品阶且无重复', () => {
     const pack = getPackById('milktea');
     let state = createInitialState(pack, { seedCode: '4321' });
     expect(getPendingAugmentOffer(state)).toBeNull();
 
-    // Advance Day 1 -> Day 2 -> Day 3
     for (let d = 1; d < 3; d += 1) {
       state = { ...state, stats: { cash: 55, rep: 50, hygiene: 60, sanity: 50 } };
       state = applyChoice(state, pack, 'left');
     }
     expect(state.day).toBe(3);
 
-    const offer = getPendingAugmentOffer(state);
+    const offer = getPendingAugmentOffer(state)!;
     expect(offer).not.toBeNull();
-    expect(offer!.choices.length).toBe(3);
-    expect(offer!.rerollsLeft).toBe(1);
+    expect(offer.choices.length).toBe(3);
+    expect(new Set(offer.choices).size).toBe(3);
+    // 3 张卡 100% 同色同品阶！
+    for (const id of offer.choices) {
+      expect(getAugmentById(id)?.tier).toBe(offer.tier);
+    }
 
+    // 免费刷新：严格保持同品阶，且不与旧选项重复！
     state = rerollAugmentOffer(state);
     const afterReroll = getPendingAugmentOffer(state)!;
     expect(afterReroll.rerollsLeft).toBe(0);
+    expect(afterReroll.tier).toBe(offer.tier);
+    expect(afterReroll.choices.length).toBe(3);
+    for (const id of afterReroll.choices) {
+      expect(getAugmentById(id)?.tier).toBe(offer.tier);
+      expect(offer.choices).not.toContain(id);
+    }
 
     const pickedId = afterReroll.choices[0];
     state = selectAugment(state, pickedId);
@@ -106,11 +129,10 @@ describe('Seam 2: 开局零弹窗 + Day 3 抽海克斯 + 真·套娃联动', () 
       day: 2,
       stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
       augments: ['hex_pdd_discount', 'hex_black_red'],
-      currentEventId: 'mt_12_sealer_broken', // left: cash -12 (scaled -9), rep +6
+      currentEventId: 'mt_12_sealer_broken',
     };
 
     const next = applyChoice(base, pack, 'left');
-    // 原本 -10 -> 砍一刀省 5 变 -5 且扣 2 口碑 -> 黑红印钞机感知到掉 2 口碑立刻反赚 +2 -> 净 -3 => 47!
     expect(next.stats.cash).toBe(47);
     const triggers = next.lastResolution?.augmentTriggers ?? [];
     expect(triggers.some((t) => t.includes('砍一刀'))).toBe(true);
@@ -129,22 +151,24 @@ describe('Seam 3: 极简怒气槽掀桌与极简 1 句话规则', () => {
     };
     expect(evaluateEnding(state, pack)).toBeNull();
 
-    // 开局怒气 1/3 -> 不能掀桌
     expect(state.rage).toBe(1);
     expect(canTableFlip(state)).toBe(false);
 
-    // 攒满怒气 3/3 -> 可掀桌，掀后怒气归零
     state = { ...state, rage: 3 };
     expect(canTableFlip(state)).toBe(true);
     state = applyTableFlip(state, pack);
     expect(state.rage).toBe(0);
     expect(state.flipsUsed).toBe(1);
 
-    // 选「掀桌战神」立刻 2/2 满怒气且 100% 爆热搜 +¥8k
     state = {
       ...state,
       stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
-      pendingAugmentOffer: { day: 3, choices: ['hex_flip_king'], rerollsLeft: 0 },
+      pendingAugmentOffer: {
+        day: 3,
+        tier: 'prismatic',
+        choices: ['hex_flip_king'],
+        rerollsLeft: 0,
+      },
     };
     state = selectAugment(state, 'hex_flip_king');
     expect(state.rageMax).toBe(2);
