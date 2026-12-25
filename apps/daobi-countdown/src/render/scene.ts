@@ -292,8 +292,8 @@ export function renderShopScene(
          <circle cx="242" cy="142" r="9"/><path d="M231 172 C231 152 253 152 253 172 Z"/>
        </g>
        <g class="anim-float">
-         <rect x="192" y="80" width="68" height="20" rx="10" fill="#EF4444" stroke="#1F1B18" stroke-width="2"/>
-         <text x="226" y="94" text-anchor="middle" font-size="10" font-weight="900" fill="#FFF">🔥排队爆单</text>
+         <rect x="198" y="70" width="68" height="20" rx="10" fill="#EF4444" stroke="#1F1B18" stroke-width="2"/>
+         <text x="232" y="84" text-anchor="middle" font-size="10" font-weight="900" fill="#FFF">🔥排队爆单</text>
        </g>`
     : '';
 
@@ -303,8 +303,8 @@ export function renderShopScene(
          <ellipse cx="161" cy="121" rx="3" ry="1.8" fill="#FFF" opacity="0.8"/>
          <circle cx="186" cy="140" r="2.8" fill="#1F1B18"/>
          <ellipse cx="189" cy="137" rx="3" ry="1.8" fill="#FFF" opacity="0.8"/>
-         <rect x="148" y="84" width="64" height="19" rx="9" fill="#84CC16" stroke="#1F1B18" stroke-width="1.8"/>
-         <text x="180" y="97" text-anchor="middle" font-size="9.5" font-weight="900" fill="#1F1B18">🪰卫生告急</text>
+         <rect x="132" y="102" width="64" height="19" rx="9" fill="#84CC16" stroke="#1F1B18" stroke-width="1.8"/>
+         <text x="164" y="115" text-anchor="middle" font-size="9.5" font-weight="900" fill="#1F1B18">🪰卫生告急</text>
        </g>`
     : '';
 
@@ -390,7 +390,7 @@ export function renderShopScene(
       : '';
 
   return `
-    <svg class="scene-svg" viewBox="0 0 400 214" preserveAspectRatio="xMidYMid slice" aria-label="门店实景">
+    <svg class="scene-svg" viewBox="0 0 400 214" preserveAspectRatio="xMidYMid meet" aria-label="门店实景">
       <rect x="0" y="0" width="400" height="214" fill="${skyFill}"/>
       <rect x="14" y="62" width="372" height="118" rx="8" fill="${isNight ? '#261D3A' : '#FFF8EB'}" opacity="${isNight ? '0.68' : '0.58'}" stroke="#1F1B18" stroke-width="2.2"/>
       ${weatherFx}

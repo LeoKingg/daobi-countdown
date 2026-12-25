@@ -367,7 +367,7 @@ function drawReceiptInternal(
   ctx.fillStyle = subInk;
   ctx.font = `700 18px ${monoStack}`;
   ctx.fillText(
-    `NO.${summary.seedCode}-${String(summary.daysSurvived).padStart(2, '0')}  ·  截屏发评论区，不服来破！`,
+    `你撑了几天？评论区晒图！`,
     W / 2,
     H - 64
   );
