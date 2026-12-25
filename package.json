@@ -1,0 +1,20 @@
+{
+  "name": "daobi-countdown",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《倒闭倒计时：你这家店能活几天？》——零API成本、可品牌换皮的竖屏互动开店生存游戏",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8"
+  }
+}
