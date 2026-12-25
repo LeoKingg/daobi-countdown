@@ -1,4 +1,4 @@
-import { mergeSponsorConfig } from '../../core/monetization';
+import { mergeSponsorConfig } from '@dy/shared-monetization';
 import type { ShopPack, SponsorConfig } from '../types';
 import { BBQ_PACK } from './bbq';
 import { MILKTEA_PACK } from './milktea';

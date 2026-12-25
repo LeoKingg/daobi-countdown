@@ -17,7 +17,7 @@ import {
   normalizeSeedCode,
   pickWeighted,
   seedCodeToInt,
-} from './rng';
+} from '@dy/shared-rng';
 
 export const STAT_KEYS: StatKey[] = ['cash', 'rep', 'hygiene', 'sanity'];
 

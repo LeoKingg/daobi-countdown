@@ -1,15 +1,22 @@
 {
-  "name": "daobi-countdown",
-  "version": "1.0.0",
+  "name": "douyin-xiaozhan-factory",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "《倒闭倒计时：你这家店能活几天？》——零API成本、可品牌换皮的竖屏互动开店生存游戏",
+  "description": "抖音小站多作品 AI 工场（Monorepo 共享内核 + TDD 门禁 + 蒙特卡洛平衡评测 + C端脱敏扫描）",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint:copy": "node scripts/lint-copy.mjs",
+    "eval:balance": "vitest run apps/daobi-countdown/tests/eval_balance.test.ts",
+    "check": "npm run typecheck && npm test && npm run lint:copy && npm run build"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

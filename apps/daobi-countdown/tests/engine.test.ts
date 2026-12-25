@@ -11,15 +11,15 @@ import {
   grantRefillFlip,
   STAT_KEYS,
 } from '../src/core/engine';
-import { createDemoAdapter } from '../src/core/monetization';
-import { normalizeSeedCode } from '../src/core/rng';
+import { createDemoAdapter } from '@dy/shared-monetization';
+import { encodeQrMatrix } from '@dy/shared-poster';
+import { normalizeSeedCode } from '@dy/shared-rng';
 import {
   getPackById,
   resolvePackWithSponsor,
   SHOP_PACKS,
 } from '../src/data/packs';
 import type { EndingKey } from '../src/data/types';
-import { encodeQrMatrix } from '../src/render/qrcode';
 
 const ALL_ENDING_KEYS: EndingKey[] = [
   'cash_zero',

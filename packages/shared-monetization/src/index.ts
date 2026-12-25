@@ -1,9 +1,27 @@
-import type {
-  MonetizationAdapter,
-  RewardPlacement,
-  RewardResult,
-  SponsorConfig,
-} from '../data/types';
+export interface SponsorConfig {
+  enabled: boolean;
+  brandName: string;
+  awningText: string;
+  couponTitle: string;
+  couponSubtitle: string;
+  couponCode: string;
+  couponUrl?: string;
+  logoDataUrl?: string;
+  accentColor?: string;
+}
+
+export type RewardPlacement = 'revive' | 'refillFlip' | 'goldenReceipt';
+
+export interface RewardResult {
+  granted: boolean;
+  message: string;
+  mode: 'demo' | 'ad' | 'sponsor';
+}
+
+export interface MonetizationAdapter {
+  readonly mode: 'demo' | 'ad';
+  requestReward(placement: RewardPlacement): Promise<RewardResult>;
+}
 
 const SPONSOR_STORAGE_KEY = 'daobi_sponsor_override_v2';
 
@@ -30,10 +48,10 @@ export function createDemoAdapter(): MonetizationAdapter {
   };
 }
 
-export function loadSponsorOverride(): Partial<SponsorConfig> | null {
+export function loadSponsorOverride(storageKey = SPONSOR_STORAGE_KEY): Partial<SponsorConfig> | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(SPONSOR_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SponsorConfig>;
     return parsed && typeof parsed === 'object' ? parsed : null;
@@ -42,14 +60,17 @@ export function loadSponsorOverride(): Partial<SponsorConfig> | null {
   }
 }
 
-export function saveSponsorOverride(override: Partial<SponsorConfig> | null): void {
+export function saveSponsorOverride(
+  override: Partial<SponsorConfig> | null,
+  storageKey = SPONSOR_STORAGE_KEY
+): void {
   try {
     if (typeof localStorage === 'undefined') return;
     if (!override) {
-      localStorage.removeItem(SPONSOR_STORAGE_KEY);
+      localStorage.removeItem(storageKey);
       return;
     }
-    localStorage.setItem(SPONSOR_STORAGE_KEY, JSON.stringify(override));
+    localStorage.setItem(storageKey, JSON.stringify(override));
   } catch {
     // Ignore storage quota / privacy mode errors
   }

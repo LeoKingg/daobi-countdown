@@ -1,7 +1,16 @@
 import './ui/styles.css';
 
-import { bgm } from './audio/bgm';
-import { sfx } from './audio/sfx';
+import { bgm, sfx } from '@dy/shared-audio';
+import {
+  createDemoAdapter,
+  loadSponsorOverride,
+  saveSponsorOverride,
+} from '@dy/shared-monetization';
+import {
+  generateRandomSeedCode,
+  getDailySeedCode,
+  normalizeSeedCode,
+} from '@dy/shared-rng';
 import {
   applyChoice,
   applyRevive,
@@ -22,16 +31,6 @@ import {
   STAT_KEYS,
   STAT_META,
 } from './core/engine';
-import {
-  createDemoAdapter,
-  loadSponsorOverride,
-  saveSponsorOverride,
-} from './core/monetization';
-import {
-  generateRandomSeedCode,
-  getDailySeedCode,
-  normalizeSeedCode,
-} from './core/rng';
 import { getAugmentById } from './data/augments';
 import { getPackById, resolvePackWithSponsor, SHOP_PACKS } from './data/packs';
 import type { GameState, ShopPack, SponsorConfig, StatKey } from './data/types';

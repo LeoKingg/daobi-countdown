@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BgmEngine, type AudioContextLike } from '../src/audio/bgm';
+import { BgmEngine, type AudioContextLike } from '@dy/shared-audio';
 
 function createFakeAudioContext() {
   let filterFreq = 4000;

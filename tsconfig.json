@@ -10,7 +10,20 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@dy/shared-rng": ["packages/shared-rng/src/index.ts"],
+      "@dy/shared-audio": ["packages/shared-audio/src/index.ts"],
+      "@dy/shared-poster": ["packages/shared-poster/src/index.ts"],
+      "@dy/shared-monetization": ["packages/shared-monetization/src/index.ts"],
+      "@dy/shared-platform": ["packages/shared-platform/src/index.ts"]
+    }
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": [
+    "packages/*/src",
+    "apps/*/src",
+    "apps/*/tests",
+    "vite.config.ts"
+  ]
 }
