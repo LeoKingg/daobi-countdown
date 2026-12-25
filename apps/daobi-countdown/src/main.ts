@@ -84,6 +84,20 @@ const STAT_ICON: Record<StatKey, string> = {
   sanity: '🧠',
 };
 
+const STAT_LABEL: Record<StatKey, string> = {
+  cash: '资金',
+  rep: '口碑',
+  hygiene: '卫生',
+  sanity: '心态',
+};
+
+const STAT_TIP: Record<StatKey, string> = {
+  cash: '💰 资金：归零破产，攒满 100（¥10万）直接上市！',
+  rep: '❤️ 口碑：归零关门，攒满 100 爆单 +¥15,000！',
+  hygiene: '🧹 卫生：归零查封，攒满 100 模范奖 +¥10,000！',
+  sanity: '🧠 心态：归零跑路，攒满 100 悟道满怒 +¥8,000！',
+};
+
 const STAT_COLOR: Record<StatKey, string> = {
   cash: '#EAB308',
   rep: '#EF4444',
@@ -645,17 +659,17 @@ function renderPlayingScreen(): string {
         : '';
 
     return `
-      <div class="v4-stat ${lowDanger ? 'danger' : ''} ${highGlow ? 'glow' : ''}" data-stat-box="${k}">
+      <button type="button" class="v4-stat ${lowDanger ? 'danger' : ''} ${highGlow ? 'glow' : ''}" data-stat-box="${k}" data-stat-tip="${k}">
         ${deltaHtml}
         <div class="v4-stat-top">
-          <span class="v4-stat-icon">${STAT_ICON[k]}</span>
+          <span class="v4-stat-name">${STAT_ICON[k]}${STAT_LABEL[k]}</span>
           <span class="v4-stat-val">${val}</span>
           <span class="stat-dot"></span>
         </div>
         <div class="v4-bar-bg">
           <div class="v4-bar-fill" style="width:${val}%;background:${STAT_COLOR[k]}"></div>
         </div>
-      </div>
+      </button>
     `;
   }).join('');
 
@@ -1243,6 +1257,16 @@ function bindEvents(): void {
       if (a) {
         sfx.playClick();
         showToast(`${a.icon} ${a.name}：${a.desc}`);
+      }
+    });
+  });
+
+  appEl.querySelectorAll<HTMLButtonElement>('[data-stat-tip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.statTip as StatKey | undefined;
+      if (key && STAT_TIP[key]) {
+        sfx.playClick();
+        showToast(STAT_TIP[key]);
       }
     });
   });

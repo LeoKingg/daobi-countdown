@@ -423,7 +423,16 @@ export function getDailyUpkeep(day: number, augments: string[] = []): number {
 }
 
 export function scaleEffectDelta(key: StatKey, rawDelta: number): number {
-  const factor = rawDelta < 0 ? 1.15 : key === 'cash' ? 0.48 : 0.6;
+  const factor =
+    rawDelta < 0
+      ? key === 'sanity'
+        ? 0.92
+        : key === 'cash'
+          ? 1.15
+          : 1.25
+      : key === 'cash'
+        ? 0.48
+        : 0.6;
   const scaled = Math.round(rawDelta * factor);
   if (scaled === 0) {
     return rawDelta > 0 ? 2 : -2;

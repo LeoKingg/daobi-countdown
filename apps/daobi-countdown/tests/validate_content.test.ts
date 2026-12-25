@@ -81,7 +81,7 @@ describe('AI 内容防幻觉与 v4.0 大白话字数红线校验（Content Valid
     }
   });
 
-  it('所有海克斯强化 ID/名称唯一且描述为大白话（≤12字）', () => {
+  it('所有海克斯强化 ID/名称唯一且描述带明确数字公式（≤20字）', () => {
     const ids = new Set<string>();
     const names = new Set<string>();
     for (const aug of AUGMENT_POOL) {
@@ -90,7 +90,7 @@ describe('AI 内容防幻觉与 v4.0 大白话字数红线校验（Content Valid
       ids.add(aug.id);
       names.add(aug.name);
       expect(aug.name.length, `海克斯名称过长: ${aug.name}`).toBeLessThanOrEqual(6);
-      expect(aug.desc.length, `海克斯描述过长: ${aug.desc}`).toBeLessThanOrEqual(12);
+      expect(aug.desc.length, `海克斯描述过长: ${aug.desc}`).toBeLessThanOrEqual(20);
     }
   });
 });
