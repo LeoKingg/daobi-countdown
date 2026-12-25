@@ -11,11 +11,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:pages": "node scripts/build-pages.mjs",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint:copy": "node scripts/lint-copy.mjs",
     "eval:balance": "vitest run apps/daobi-countdown/tests/eval_balance.test.ts",
+    "validate:content": "vitest run apps/daobi-countdown/tests/validate_content.test.ts",
     "check": "npm run typecheck && npm test && npm run lint:copy && npm run build"
   },
   "devDependencies": {

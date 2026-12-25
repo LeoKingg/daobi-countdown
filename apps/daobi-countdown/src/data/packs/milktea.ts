@@ -1481,7 +1481,7 @@ export const MILKTEA_PACK: ShopPack = {
       body: '附近体育馆今晚大明星开演唱会，十点散场将有两万渴得冒烟的粉丝路过你这条街！',
       weather: 'night',
       left: {
-        label: '提前备 300 杯应援色柠檬茶',
+        label: '备300杯应援柠檬茶',
         preview: '精准狙击一晚赚翻',
         effects: { cash: 24, rep: 14, sanity: -10, hygiene: -6 },
         resultText: '半小时抢购一空！粉丝们举着应援色杯子大合唱，今晚直接赚出半个月房租！',

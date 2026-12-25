@@ -951,7 +951,7 @@ export const BBQ_PACK: ShopPack = {
         resultText: '大学生吃嗨了把你摊子吹成“母校后街第一神摊”，新生全来打卡！',
       },
       right: {
-        label: '成本算不过来，按 1600 谈',
+        label: '成本太高，按1600谈',
         preview: '守住底线不亏本',
         effects: { cash: 10, rep: -4, sanity: 6 },
         resultText: '谈成 1500 成交，虽然没那么嗨但每串都稳稳落袋利润。',
