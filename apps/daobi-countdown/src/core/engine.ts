@@ -415,7 +415,7 @@ export function drawNextEvent(state: GameState, pack: ShopPack): GameState {
  */
 export function getDailyUpkeep(day: number, augments: string[] = []): number {
   if (day > 0 && day % 5 === 0) {
-    const baseRent = day >= 20 ? 14 : day >= 10 ? 11 : 8;
+    const baseRent = day >= 20 ? 20 : day >= 15 ? 17 : day >= 10 ? 14 : 11;
     const debt = augments.includes('hex_leverage') ? 6 : 0;
     return baseRent + debt;
   }
@@ -423,12 +423,59 @@ export function getDailyUpkeep(day: number, augments: string[] = []): number {
 }
 
 export function scaleEffectDelta(key: StatKey, rawDelta: number): number {
-  const factor = rawDelta < 0 ? 0.85 : key === 'cash' ? 0.55 : 0.62;
+  const factor = rawDelta < 0 ? 1.15 : key === 'cash' ? 0.48 : 0.6;
   const scaled = Math.round(rawDelta * factor);
   if (scaled === 0) {
     return rawDelta > 0 ? 2 : -2;
   }
   return scaled;
+}
+
+/**
+ * v3.2 满 100 爆表大福利：
+ * 口碑/卫生/心态攒满 100 触发对应狂欢大奖并自动回落至安全高区（可反复刷！）
+ */
+function applyOverdriveBonuses(
+  stats: StatMap,
+  rage: number,
+  rageMax: number,
+  augmentTriggers: string[]
+): {
+  stats: StatMap;
+  rage: number;
+  overdriveEvents: Array<'rep_boom' | 'hyg_gold' | 'san_zen'>;
+} {
+  const next = { ...stats };
+  let nextRage = rage;
+  const overdriveEvents: Array<'rep_boom' | 'hyg_gold' | 'san_zen'> = [];
+
+  // 仅在未归零倒闭的情况下触发满槽狂欢
+  if (next.cash <= 0 || next.rep <= 0 || next.hygiene <= 0 || next.sanity <= 0) {
+    return { stats: next, rage: nextRage, overdriveEvents };
+  }
+
+  if (next.rep >= 100) {
+    next.rep = 70;
+    next.cash = clampStat(next.cash + 15);
+    overdriveEvents.push('rep_boom');
+    augmentTriggers.push('🔥口碑爆表·全城爆单+¥15k');
+  }
+  if (next.hygiene >= 100) {
+    next.hygiene = 75;
+    next.cash = clampStat(next.cash + 10);
+    next.sanity = clampStat(next.sanity + 15);
+    overdriveEvents.push('hyg_gold');
+    augmentTriggers.push('✨卫生爆表·模范金店+¥10k');
+  }
+  if (next.sanity >= 100) {
+    next.sanity = 70;
+    next.cash = clampStat(next.cash + 8);
+    nextRage = rageMax;
+    overdriveEvents.push('san_zen');
+    augmentTriggers.push('😎心态爆表·悟道满怒+¥8k');
+  }
+
+  return { stats: next, rage: nextRage, overdriveEvents };
 }
 
 function applyStatEffects(
@@ -623,19 +670,26 @@ export function applyChoice(
     nextStats.cash = clampStat(nextStats.cash - upkeep);
   }
 
-  const deltas: Partial<Record<StatKey, number>> = {};
-  for (const k of STAT_KEYS) {
-    const diff = nextStats[k] - state.stats[k];
-    if (diff !== 0) deltas[k] = diff;
-  }
-
   // 4. 💢 老板怒气槽：受气/掉心态/掉口碑/翻车自动 +1 怒气！
+  const preDeltasSan = nextStats.sanity - state.stats.sanity;
+  const preDeltasRep = nextStats.rep - state.stats.rep;
   const gotAngry =
-    (deltas.sanity ?? 0) < 0 ||
-    (deltas.rep ?? 0) < 0 ||
+    preDeltasSan < 0 ||
+    preDeltasRep < 0 ||
     rollKind === 'backfire' ||
     Boolean(event.boss);
-  const nextRage = Math.min(state.rageMax, state.rage + (gotAngry ? 1 : 0));
+  let nextRage = Math.min(state.rageMax, state.rage + (gotAngry ? 1 : 0));
+
+  // 5. 🌟 满 100 爆表大福利检测
+  const overdrive = applyOverdriveBonuses(nextStats, nextRage, state.rageMax, augmentTriggers);
+  const finalStats = overdrive.stats;
+  nextRage = overdrive.rage;
+
+  const deltas: Partial<Record<StatKey, number>> = {};
+  for (const k of STAT_KEYS) {
+    const diff = finalStats[k] - state.stats[k];
+    if (diff !== 0) deltas[k] = diff;
+  }
 
   const chainQueue = [...state.chainQueue];
   let chainTriggered = false;
@@ -658,6 +712,7 @@ export function applyChoice(
     (event.boss ? 30 : 0) +
     (event.chainOnly ? 22 : 0) +
     (choice.headline ? 18 : 0) +
+    (overdrive.overdriveEvents.length > 0 ? 25 : 0) +
     magnitude;
 
   const timelineLog: TimelineEntry[] = [
@@ -671,13 +726,13 @@ export function applyChoice(
   ];
 
   const nextDay = state.day + 1;
-  const peakCash = Math.max(state.peakCash, nextStats.cash);
+  const peakCash = Math.max(state.peakCash, finalStats.cash);
 
   const tentative: GameState = {
     ...state,
     rngState,
     day: nextDay,
-    stats: nextStats,
+    stats: finalStats,
     peakCash,
     rage: nextRage,
     chainQueue,
@@ -695,6 +750,7 @@ export function applyChoice(
       upkeepPaid: upkeep,
       rollKind,
       augmentTriggers: augmentTriggers.length > 0 ? augmentTriggers : undefined,
+      overdriveEvents: overdrive.overdriveEvents.length > 0 ? overdrive.overdriveEvents : undefined,
       headline: choice.headline,
       chainTriggered,
     },
@@ -805,9 +861,12 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
     nextStats.cash = clampStat(nextStats.cash - upkeep);
   }
 
+  const overdrive = applyOverdriveBonuses(nextStats, 0, state.rageMax, augmentTriggers);
+  const finalStats = overdrive.stats;
+
   const deltas: Partial<Record<StatKey, number>> = {};
   for (const k of STAT_KEYS) {
-    const diff = nextStats[k] - state.stats[k];
+    const diff = finalStats[k] - state.stats[k];
     if (diff !== 0) deltas[k] = diff;
   }
 
@@ -822,15 +881,15 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
     },
   ];
   const nextDay = state.day + 1;
-  const peakCash = Math.max(state.peakCash, nextStats.cash);
+  const peakCash = Math.max(state.peakCash, finalStats.cash);
 
   const tentative: GameState = {
     ...state,
     rngState,
     day: nextDay,
-    stats: nextStats,
+    stats: finalStats,
     peakCash,
-    rage: 0, // 掀桌泄愤完毕，怒气清零
+    rage: overdrive.rage, // 掀桌清零（若同时心态满 100 悟道则会瞬满）
     flipsUsed: state.flipsUsed + 1,
     headlines,
     timelineLog,
@@ -846,6 +905,7 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
       upkeepPaid: upkeep,
       rollKind: outcome.viral ? 'crit' : 'backfire',
       augmentTriggers: augmentTriggers.length > 0 ? augmentTriggers : undefined,
+      overdriveEvents: overdrive.overdriveEvents.length > 0 ? overdrive.overdriveEvents : undefined,
       headline: outcome.headline,
       viral: outcome.viral,
     },

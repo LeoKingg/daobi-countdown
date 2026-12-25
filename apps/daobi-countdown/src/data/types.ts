@@ -136,6 +136,7 @@ export interface LastResolution {
   upkeepPaid?: number;
   rollKind?: 'crit' | 'backfire' | 'normal';
   augmentTriggers?: string[];
+  overdriveEvents?: Array<'rep_boom' | 'hyg_gold' | 'san_zen'>;
   headline?: string;
   viral?: boolean;
   chainTriggered?: boolean;

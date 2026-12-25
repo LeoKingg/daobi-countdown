@@ -36,7 +36,13 @@ import {
   loadPlayerProfile,
   recordRunCompletion,
   saveActiveRun,
+  saveUnlockedAchievements,
 } from './core/storage';
+import {
+  ACHIEVEMENTS,
+  evaluateNewAchievements,
+  getAchievementById,
+} from './data/achievements';
 import { getAugmentById } from './data/augments';
 import { getPackById, resolvePackWithSponsor, SHOP_PACKS } from './data/packs';
 import type { GameState, ShopPack, SponsorConfig, StatKey } from './data/types';
@@ -55,6 +61,7 @@ interface AppContext {
   receiptUrl: string;
   receiptLightboxOpen: boolean;
   settingsDrawerOpen: boolean;
+  achievementsDrawerOpen: boolean;
   sponsorOverride: Partial<SponsorConfig> | null;
   sponsorDrawerOpen: boolean;
   pendingLogoDataUrl: string | undefined;
@@ -79,6 +86,7 @@ const ctx: AppContext = {
   receiptUrl: '',
   receiptLightboxOpen: false,
   settingsDrawerOpen: false,
+  achievementsDrawerOpen: false,
   sponsorOverride: loadSponsorOverride(),
   sponsorDrawerOpen: brandParamOpen,
   pendingLogoDataUrl: loadSponsorOverride()?.logoDataUrl,
@@ -97,14 +105,32 @@ toastHost.innerHTML = `<div class="global-toast-pill" id="global-toast-text"></d
 document.body.appendChild(toastHost);
 let toastTimer: number | null = null;
 
-function showToast(text: string): void {
+function showToast(text: string, isAchievement = false): void {
   const pill = document.getElementById('global-toast-text');
-  if (pill) pill.textContent = text;
+  if (pill) {
+    pill.textContent = text;
+    pill.classList.toggle('ach-toast', isAchievement);
+  }
   toastHost.classList.add('visible');
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastHost.classList.remove('visible');
-  }, 2200);
+  }, isAchievement ? 3000 : 2200);
+}
+
+function checkAndNotifyAchievements(state: GameState, pack: ShopPack): void {
+  const profile = loadPlayerProfile();
+  const newly = evaluateNewAchievements(state, pack, profile.unlockedAchievements);
+  if (newly.length === 0) return;
+  saveUnlockedAchievements(newly);
+  const first = getAchievementById(newly[0]);
+  if (first) {
+    sfx.playVictory();
+    showToast(
+      `🏆 解锁成就：${first.icon} ${first.name}${newly.length > 1 ? ` (+${newly.length - 1})` : ''}`,
+      true
+    );
+  }
 }
 
 const SVG_MUSIC_ON = `<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`;
@@ -259,6 +285,11 @@ function handleChoice(side: 'left' | 'right'): void {
       sfx.playBossAlert();
     }
   }
+  if (next.lastResolution?.overdriveEvents && next.lastResolution.overdriveEvents.length > 0) {
+    sfx.playVictory();
+    triggerShake();
+  }
+  checkAndNotifyAchievements(next, pack);
   syncBgmMood();
   render();
 }
@@ -290,6 +321,7 @@ function handleTableFlip(): void {
   } else if (getPendingAugmentOffer(next)) {
     sfx.playAugmentOpen();
   }
+  checkAndNotifyAchievements(next, pack);
   syncBgmMood();
   render();
 }
@@ -442,6 +474,7 @@ function renderTopHeader(showRunMeta: boolean): string {
   const s = ctx.state;
   const ev = s ? getEventById(pack, s.currentEventId) : null;
   const isBoss = Boolean(ev?.boss);
+  const profile = loadPlayerProfile();
 
   return `
     <header class="top-bar">
@@ -452,8 +485,8 @@ function renderTopHeader(showRunMeta: boolean): string {
              </div>
              <div class="cash-pill">¥${cashStatToYuan(s.stats.cash).toLocaleString('zh-CN')}</div>`
           : `<div class="day-pill" id="secret-brand-trigger">🔥 倒闭倒计时</div>
-             <button class="shop-preview-pill" id="btn-open-settings" title="修改店名与挑战口令">
-               ⚔️ #${ctx.seedInput}
+             <button class="shop-preview-pill" id="btn-open-ach" title="查看成就勋章墙">
+               🏆 成就 ${profile.unlockedAchievements.length}/${ACHIEVEMENTS.length}
              </button>`
       }
       <div class="icon-actions">
@@ -496,7 +529,7 @@ function renderStartScreen(): string {
           <span class="hero-pill-tag">街边漫画 · 海克斯</span>
         </div>
         <p class="hero-v3-tagline">
-          4 项血槽<strong>别归零</strong>，扛满 30 天或攒 <strong>¥100,000</strong> 上市！
+          4 项<strong>别归零</strong>，攒满 <strong>100</strong> 触发爆表大奖，扛过 30 天或赚 <strong>10 万</strong>上市！
         </p>
       </section>
 
@@ -515,13 +548,19 @@ function renderStartScreen(): string {
             <span class="pack-badge">${escapeHtml(p.badge)}</span>
             <div class="pack-name">${escapeHtml(p.name)}</div>
             <div class="pack-desc">${escapeHtml(p.subtitle)}</div>
+            <div class="pack-init-tags">
+              <span>¥${p.initialStats.cash}k</span>
+              <span>★${p.initialStats.rep}</span>
+              <span>✦${p.initialStats.hygiene}</span>
+              <span>⚡${p.initialStats.sanity}</span>
+            </div>
           </button>
         `
         ).join('')}
       </section>
 
-      <div class="dex-strip">
-        <span>📖 结局图鉴 ${unlockedCore.length}/${CORE_ENDING_KEYS.length}${profile.bestDays > 0 ? ` · 最高${profile.bestDays}天` : ''}</span>
+      <button class="dex-strip dex-strip-btn" id="btn-dex-ach">
+        <span>📖 结局 ${unlockedCore.length}/${CORE_ENDING_KEYS.length} · 🏆 成就 ${profile.unlockedAchievements.length}/${ACHIEVEMENTS.length}</span>
         <div class="dex-dots" aria-label="结局收集进度">
           ${CORE_ENDING_KEYS.map((k) => {
             const hit = profile.unlockedEndings.includes(k);
@@ -529,7 +568,7 @@ function renderStartScreen(): string {
             return `<span class="dex-dot ${hit ? (isWin ? 'win' : 'unlocked') : ''}"></span>`;
           }).join('')}
         </div>
-      </div>
+      </button>
 
       <div class="start-cta-group">
         ${
@@ -551,7 +590,7 @@ function renderSettingsDrawer(): string {
     <div class="drawer-backdrop" id="settings-backdrop">
       <div class="drawer-sheet">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-size:15.5px;">🪧 自定义店名 & 挑战口令</strong>
+          <strong style="font-size:15.5px;">🪧 店名 & 好友同题 PK</strong>
           <button class="mini-btn" id="btn-close-settings">完成</button>
         </div>
         <section class="field-group">
@@ -570,7 +609,7 @@ function renderSettingsDrawer(): string {
         </section>
         <section class="field-group">
           <div class="field-label">
-            <span>4 位挑战口令（同口令抽同题）</span>
+            <span>⚔️ 好友同题口令（输同口令打同一副牌）</span>
             <button class="mini-btn" id="btn-daily-seed">今日同题</button>
           </div>
           <div class="field-row">
@@ -753,9 +792,20 @@ function renderPlayingScreen(): string {
         ? `<span class="stat-delta ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}</span>`
         : '';
 
-    let hint = k === 'cash' ? '100上市' : '别归零';
+    let hint =
+      k === 'cash'
+        ? '100上市'
+        : k === 'rep'
+          ? '满100爆单'
+          : k === 'hygiene'
+            ? '满100金店'
+            : '满100悟道';
+    const nearFull = val >= 84;
     if (lowDanger) hint = '⚠告急!';
     else if (ipoNear) hint = '🏆冲上市!';
+    else if (nearFull) {
+      hint = k === 'rep' ? '🔥快爆单!' : k === 'hygiene' ? '✨快拿奖!' : '😎快悟道!';
+    }
 
     return `
       <div class="stat-box ${lowDanger ? 'danger' : ''} ${ipoNear ? 'ipo-near' : ''}" data-stat-box="${k}">
@@ -790,37 +840,58 @@ function renderPlayingScreen(): string {
   const leftRisky = ev ? isRiskyChoice(ev.left, s) : false;
   const rightRisky = ev ? isRiskyChoice(ev.right, s) : false;
 
+  const avatarBadgeMap: Record<string, { icon: string; stamp: string }> = {
+    landlord: { icon: '🏠', stamp: '催租!' },
+    influencer: { icon: '📸', stamp: '探店!' },
+    inspector: { icon: '🚨', stamp: '抽查!' },
+    rider: { icon: '🛵', stamp: '急单!' },
+    auntie: { icon: '🛍️', stamp: '砍价!' },
+    office_lady: { icon: '☕', stamp: '续命!' },
+    uncle: { icon: '🍺', stamp: '唠嗑!' },
+    staff: { icon: '🧑‍🍳', stamp: '摸鱼!' },
+    rival: { icon: '👀', stamp: '内卷!' },
+    vip: { icon: '💼', stamp: '大单!' },
+    supplier: { icon: '📦', stamp: '进货!' },
+    student: { icon: '🎒', stamp: '打卡!' },
+    cat: { icon: '🐱', stamp: '招财!' },
+  };
+  const badge = ev ? (avatarBadgeMap[ev.avatarKey] ?? { icon: '👤', stamp: '来客!' }) : null;
+
   const cardHtml = ev
     ? `
-      <article class="decision-card ${ev.boss ? 'boss-card' : ''}" id="decision-card">
-        <div class="swipe-stamp left" id="stamp-left">← ${escapeHtml(ev.left.label)}</div>
-        <div class="swipe-stamp right" id="stamp-right">${escapeHtml(ev.right.label)} →</div>
+      <div class="card-stack">
+        <div class="card-stack-layer layer-2" aria-hidden="true"></div>
+        <div class="card-stack-layer layer-1" aria-hidden="true"></div>
+        <article class="decision-card ${ev.boss ? 'boss-card' : ''}" id="decision-card">
+          <div class="swipe-stamp left" id="stamp-left">← ${escapeHtml(ev.left.label)}</div>
+          <div class="swipe-stamp right" id="stamp-right">${escapeHtml(ev.right.label)} →</div>
 
-        <div class="card-meta">
-          <span class="role-chip">👤 ${escapeHtml(ev.role)}</span>
-          ${
-            ev.boss
-              ? `<span class="boss-chip">🚨 交租大考</span>`
-              : ev.chainOnly
-                ? `<span class="boss-chip" style="background:#7c3aed">⛓️ 连锁后果</span>`
-                : `<span style="font-size:11.5px;font-weight:800;color:#78716c">#${s.seedCode}</span>`
-          }
-        </div>
+          <div class="card-meta">
+            <span class="role-chip">${badge?.icon ?? '👤'} ${escapeHtml(ev.role)}</span>
+            ${
+              ev.boss
+                ? `<span class="boss-chip">🚨 交租大考</span>`
+                : ev.chainOnly
+                  ? `<span class="boss-chip" style="background:#7c3aed">⛓️ 连锁后果</span>`
+                  : `<span class="mood-stamp-chip">${badge?.stamp ?? '来客!'}</span>`
+            }
+          </div>
 
-        <h2 class="card-title">${escapeHtml(ev.title)}</h2>
-        <p class="card-body">${escapeHtml(ev.body)}</p>
+          <h2 class="card-title">${escapeHtml(ev.title)}</h2>
+          <p class="card-body">${escapeHtml(ev.body)}</p>
 
-        <div class="choice-buttons">
-          <button class="choice-btn left-btn" id="btn-left">
-            <span class="choice-dir">← 左滑<span class="kbd-only"> / A</span>${leftRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
-            <span class="choice-label">${escapeHtml(ev.left.label)}</span>
-          </button>
-          <button class="choice-btn right-btn" id="btn-right">
-            <span class="choice-dir">右滑<span class="kbd-only"> / D</span> →${rightRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
-            <span class="choice-label">${escapeHtml(ev.right.label)}</span>
-          </button>
-        </div>
-      </article>
+          <div class="choice-buttons">
+            <button class="choice-btn left-btn" id="btn-left">
+              <span class="choice-dir">← 左滑<span class="kbd-only"> / A</span>${leftRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
+              <span class="choice-label">${escapeHtml(ev.left.label)}</span>
+            </button>
+            <button class="choice-btn right-btn" id="btn-right">
+              <span class="choice-dir">右滑<span class="kbd-only"> / D</span> →${rightRisky ? `<span class="risk-badge">🎲赌狗×2</span>` : ''}</span>
+              <span class="choice-label">${escapeHtml(ev.right.label)}</span>
+            </button>
+          </div>
+        </article>
+      </div>
       <div class="swipe-hint">左右滑卡或点击决定 · 顶栏圆点看影响<span class="kbd-only"> · 空格掀桌</span></div>
     `
     : '';
@@ -1133,6 +1204,25 @@ function bindEvents(): void {
   document.getElementById('btn-open-settings')?.addEventListener('click', openSettings);
   document.getElementById('btn-tune-icon')?.addEventListener('click', openSettings);
   document.getElementById('btn-inline-rename')?.addEventListener('click', openSettings);
+
+  const openAch = () => {
+    sfx.playClick();
+    ctx.achievementsDrawerOpen = true;
+    render();
+  };
+  document.getElementById('btn-open-ach')?.addEventListener('click', openAch);
+  document.getElementById('btn-dex-ach')?.addEventListener('click', openAch);
+  document.getElementById('ach-backdrop')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      ctx.achievementsDrawerOpen = false;
+      render();
+    }
+  });
+  document.getElementById('btn-close-ach')?.addEventListener('click', () => {
+    sfx.playClick();
+    ctx.achievementsDrawerOpen = false;
+    render();
+  });
   document.getElementById('settings-backdrop')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) {
       ctx.settingsDrawerOpen = false;
@@ -1360,6 +1450,37 @@ function bindEvents(): void {
   });
 }
 
+function renderAchievementsDrawer(): string {
+  if (!ctx.achievementsDrawerOpen) return '';
+  const profile = loadPlayerProfile();
+  const unlockedSet = new Set(profile.unlockedAchievements);
+
+  return `
+    <div class="drawer-backdrop" id="ach-backdrop">
+      <div class="drawer-sheet">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:15.5px;">🏆 老板成就勋章墙（${unlockedSet.size}/${ACHIEVEMENTS.length}）</strong>
+          <button class="mini-btn" id="btn-close-ach">关闭</button>
+        </div>
+        <div class="ach-grid">
+          ${ACHIEVEMENTS.map((a) => {
+            const ok = unlockedSet.has(a.id);
+            return `
+              <div class="ach-card ${ok ? 'unlocked' : ''}">
+                <div class="ach-card-top">
+                  <span>${a.icon} ${escapeHtml(a.name)}</span>
+                  <span>${ok ? '✅' : '🔒'}</span>
+                </div>
+                <div class="ach-card-desc">${escapeHtml(a.desc)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function render(): void {
   const pack = currentPack();
   applyThemeVars(pack);
@@ -1377,6 +1498,7 @@ function render(): void {
     <div class="phone-shell ${ctx.shakeActive ? 'shake' : ''}">
       ${inner}
       ${renderSettingsDrawer()}
+      ${renderAchievementsDrawer()}
       ${renderSponsorDrawer()}
     </div>
   `;

@@ -5,6 +5,7 @@ const PROFILE_STORAGE_KEY = 'daobi_v3_profile';
 
 export interface PlayerProfile {
   unlockedEndings: EndingKey[];
+  unlockedAchievements: string[];
   bestCashYuan: number;
   bestDays: number;
   totalRuns: number;
@@ -12,6 +13,7 @@ export interface PlayerProfile {
 
 const DEFAULT_PROFILE: PlayerProfile = {
   unlockedEndings: [],
+  unlockedAchievements: [],
   bestCashYuan: 0,
   bestDays: 0,
   totalRuns: 0,
@@ -56,17 +58,33 @@ export function saveActiveRun(state: GameState | null): void {
 export function loadPlayerProfile(): PlayerProfile {
   try {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PROFILE, unlockedEndings: [] };
+    if (!raw) return { ...DEFAULT_PROFILE, unlockedEndings: [], unlockedAchievements: [] };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     return {
       unlockedEndings: Array.isArray(parsed.unlockedEndings) ? parsed.unlockedEndings : [],
+      unlockedAchievements: Array.isArray(parsed.unlockedAchievements)
+        ? parsed.unlockedAchievements
+        : [],
       bestCashYuan: typeof parsed.bestCashYuan === 'number' ? parsed.bestCashYuan : 0,
       bestDays: typeof parsed.bestDays === 'number' ? parsed.bestDays : 0,
       totalRuns: typeof parsed.totalRuns === 'number' ? parsed.totalRuns : 0,
     };
   } catch {
-    return { ...DEFAULT_PROFILE, unlockedEndings: [] };
+    return { ...DEFAULT_PROFILE, unlockedEndings: [], unlockedAchievements: [] };
   }
+}
+
+export function saveUnlockedAchievements(newIds: string[]): PlayerProfile {
+  const prev = loadPlayerProfile();
+  if (newIds.length === 0) return prev;
+  const merged = Array.from(new Set([...prev.unlockedAchievements, ...newIds]));
+  const next: PlayerProfile = { ...prev, unlockedAchievements: merged };
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
 }
 
 export function recordRunCompletion(
@@ -80,6 +98,7 @@ export function recordRunCompletion(
     unlockedEndings: isNewEnding
       ? [...prev.unlockedEndings, endingKey]
       : prev.unlockedEndings,
+    unlockedAchievements: prev.unlockedAchievements,
     bestCashYuan: Math.max(prev.bestCashYuan, finalCashYuan),
     bestDays: Math.max(prev.bestDays, daysSurvived),
     totalRuns: prev.totalRuns + 1,

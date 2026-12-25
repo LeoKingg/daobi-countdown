@@ -13,10 +13,10 @@ export const BBQ_PACK: ShopPack = {
     '老板先喝一口炭烤',
   ],
   initialStats: {
-    cash: 35,
-    rep: 46,
-    hygiene: 56,
-    sanity: 50,
+    cash: 30,
+    rep: 60,
+    hygiene: 40,
+    sanity: 60,
   },
   targetDays: 30,
   palette: {

@@ -15,8 +15,8 @@ export const MILKTEA_PACK: ShopPack = {
     '老板不想上班茶',
   ],
   initialStats: {
-    cash: 34,
-    rep: 45,
+    cash: 40,
+    rep: 50,
     hygiene: 60,
     sanity: 50,
   },
