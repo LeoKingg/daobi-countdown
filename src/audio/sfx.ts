@@ -141,6 +141,25 @@ class SoundEngine {
       this.tone(n, dur, 'sawtooth', 0.09, idx * 0.16, idx === 3 ? 275 : undefined);
     });
   }
+
+  public playAugmentOpen(): void {
+    // Mystical prismatic Hextech chord swell
+    [523.25, 659.25, 783.99, 1174.66].forEach((n, i) => {
+      this.tone(n, 0.34, 'sine', 0.09, i * 0.055);
+    });
+  }
+
+  public playAugmentPick(): void {
+    this.tone(587.33, 0.1, 'triangle', 0.13, 0);
+    this.tone(880.0, 0.14, 'triangle', 0.14, 0.07);
+    this.tone(1174.66, 0.26, 'triangle', 0.15, 0.14);
+  }
+
+  public playCrit(): void {
+    this.tone(783.99, 0.08, 'triangle', 0.14, 0);
+    this.tone(1046.5, 0.1, 'triangle', 0.15, 0.06);
+    this.tone(1567.98, 0.22, 'sine', 0.15, 0.12);
+  }
 }
 
 export const sfx = new SoundEngine();

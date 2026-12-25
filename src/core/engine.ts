@@ -1,4 +1,7 @@
+import { AUGMENT_POOL, getAugmentById } from '../data/augments';
 import type {
+  AugmentDef,
+  AugmentOffer,
   EndingKey,
   GameEvent,
   GameState,
@@ -29,6 +32,121 @@ export const STAT_META: Record<
 };
 
 const WEATHER_CYCLE: WeatherType[] = ['sunny', 'hot', 'rain', 'night'];
+export const AUGMENT_DAYS = [1, 7, 14, 21];
+
+function createAugmentOffer(
+  day: number,
+  owned: string[],
+  exclude: string[],
+  rngState: number
+): { offer: AugmentOffer; nextState: number } {
+  let state = rngState;
+  // Roll a tier mix weighted like Hextech ARAM: higher days get more Gold/Prismatic!
+  const tierRoll = nextRandom(state);
+  state = tierRoll.nextState;
+  const preferredTiers: Array<'prismatic' | 'gold' | 'silver'> =
+    day >= 14
+      ? tierRoll.value < 0.55
+        ? ['prismatic', 'gold', 'prismatic']
+        : ['gold', 'prismatic', 'gold']
+      : tierRoll.value < 0.38
+        ? ['prismatic', 'gold', 'silver']
+        : tierRoll.value < 0.78
+          ? ['gold', 'silver', 'gold']
+          : ['silver', 'gold', 'prismatic'];
+
+  const picked: string[] = [];
+  for (const tier of preferredTiers) {
+    const candidates = AUGMENT_POOL.filter(
+      (a) =>
+        a.tier === tier &&
+        !owned.includes(a.id) &&
+        !exclude.includes(a.id) &&
+        !picked.includes(a.id)
+    );
+    const fallback = AUGMENT_POOL.filter(
+      (a) => !owned.includes(a.id) && !picked.includes(a.id)
+    );
+    const pool = candidates.length > 0 ? candidates : fallback;
+    if (pool.length === 0) break;
+    const step = nextRandom(state);
+    state = step.nextState;
+    const chosen = pool[Math.floor(step.value * pool.length)];
+    picked.push(chosen.id);
+  }
+
+  return {
+    offer: { day, choices: picked, rerollsLeft: 1 },
+    nextState: state,
+  };
+}
+
+export function getPendingAugmentOffer(state: GameState): AugmentOffer | null {
+  return state.pendingAugmentOffer;
+}
+
+export function rerollAugmentOffer(state: GameState): GameState {
+  const offer = state.pendingAugmentOffer;
+  if (!offer || offer.rerollsLeft <= 0) return state;
+  const { offer: nextOffer, nextState } = createAugmentOffer(
+    offer.day,
+    state.augments,
+    offer.choices,
+    state.rngState
+  );
+  return {
+    ...state,
+    rngState: nextState,
+    pendingAugmentOffer: {
+      ...nextOffer,
+      rerollsLeft: offer.rerollsLeft - 1,
+    },
+  };
+}
+
+export function selectAugment(state: GameState, augmentId: string): GameState {
+  const offer = state.pendingAugmentOffer;
+  if (!offer || !offer.choices.includes(augmentId)) return state;
+  const aug = getAugmentById(augmentId);
+  if (!aug) return state;
+
+  const stats: StatMap = { ...state.stats };
+  let flipsLeft = state.flipsLeft;
+  let revivesLeft = state.revivesLeft;
+
+  if (augmentId === 'hex_leverage') {
+    stats.cash = clampStat(stats.cash + 25);
+  } else if (augmentId === 'hex_startup_grant') {
+    stats.cash = clampStat(stats.cash + 10);
+  } else if (augmentId === 'hex_clean_freak') {
+    stats.hygiene = clampStat(stats.hygiene + 18);
+  } else if (augmentId === 'hex_word_of_mouth') {
+    stats.rep = clampStat(stats.rep + 10);
+  } else if (augmentId === 'hex_flip_king') {
+    flipsLeft += 2;
+  } else if (augmentId === 'hex_extra_revive') {
+    revivesLeft += 1;
+  }
+
+  return {
+    ...state,
+    stats,
+    peakCash: Math.max(state.peakCash, stats.cash),
+    flipsLeft,
+    revivesLeft,
+    augments: [...state.augments, augmentId],
+    pendingAugmentOffer: null,
+    timelineLog: [
+      ...state.timelineLog,
+      {
+        day: state.day,
+        title: `海克斯·${aug.name}`,
+        outcomeTag: aug.tier === 'prismatic' ? '🌈彩色强化' : aug.tier === 'gold' ? '🟡金色强化' : '⚪银色强化',
+        priority: aug.tier === 'prismatic' ? 38 : 26,
+      },
+    ],
+  };
+}
 
 export interface CreateGameOptions {
   shopName?: string;
@@ -125,8 +243,12 @@ export function createInitialState(
     peakCash: pack.initialStats.cash,
     flipsLeft: 1,
     flipsUsed: 0,
+    flipRefillsUsed: 0,
+    flipCooldownUntilDay: 0,
     revivesLeft: 1,
     revivedOnce: false,
+    augments: [],
+    pendingAugmentOffer: null,
     currentEventId: null,
     usedEventIds: [],
     seenBossIds: [],
@@ -140,7 +262,13 @@ export function createInitialState(
     goldenReceipt: Boolean(options.goldenReceipt),
   };
 
-  return drawNextEvent(baseState, pack);
+  const withEvent = drawNextEvent(baseState, pack);
+  const { offer, nextState } = createAugmentOffer(1, [], [], withEvent.rngState);
+  return {
+    ...withEvent,
+    rngState: nextState,
+    pendingAugmentOffer: offer,
+  };
 }
 
 export function evaluateEnding(state: GameState, pack: ShopPack): EndingKey | null {
@@ -155,7 +283,7 @@ export function evaluateEnding(state: GameState, pack: ShopPack): EndingKey | nu
   // Cash max = IPO Victory; Rep/Sanity max = Hardcore Overheat Failures!
   if (cash >= 100) return 'cash_max';
   if (rep >= 100) return 'rep_max';
-  if (sanity >= 100) return 'sanity_max';
+  if (sanity >= 100 && !state.augments.includes('hex_zen_immune')) return 'sanity_max';
 
   // Survived target days
   if (state.day > pack.targetDays) {
@@ -259,6 +387,14 @@ export function drawNextEvent(state: GameState, pack: ShopPack): GameState {
   };
 }
 
+export function getDailyUpkeep(day: number, augments: string[] = []): number {
+  let base = day >= 21 ? 4 : day >= 11 ? 3 : 2;
+  if (augments.includes('hex_leverage')) base += 3;
+  if (augments.includes('hex_cashback')) base -= 2;
+  if (augments.includes('hex_power_saver')) base -= 1;
+  return Math.max(0, base);
+}
+
 export function scaleEffectDelta(key: StatKey, rawDelta: number): number {
   const factor = key === 'cash' && rawDelta < 0 ? 0.72 : 0.6;
   const scaled = Math.round(rawDelta * factor);
@@ -309,7 +445,197 @@ export function applyChoice(
   if (!event) return state;
 
   const choice = side === 'left' ? event.left : event.right;
-  const { next: nextStats, deltas } = applyStatEffects(state.stats, choice.effects);
+  const augs = state.augments;
+  const hasAug = (id: string) => augs.includes(id);
+  const augmentTriggers: string[] = [];
+
+  const upkeep = getDailyUpkeep(state.day, augs);
+  let rngState = state.rngState;
+  const effectiveEffects: Partial<Record<StatKey, number>> = { ...choice.effects };
+  let rollKind: 'crit' | 'backfire' | 'normal' | undefined;
+  let resultText = choice.resultText;
+
+  // 1. Pre-roll risk / Hextech modifiers
+  const rawCash = effectiveEffects.cash ?? 0;
+  if (hasAug('hex_gambler') && rawCash > 0) {
+    const gRoll = nextRandom(rngState);
+    rngState = gRoll.nextState;
+    if (gRoll.value < 0.5) {
+      rollKind = 'crit';
+      effectiveEffects.cash = Math.round(rawCash * 2);
+      augmentTriggers.push('🎲赌狗暴击×2');
+      resultText = `🎲 赌狗狂欢暴击翻倍！${resultText}`;
+    } else {
+      rollKind = 'backfire';
+      effectiveEffects.cash = -Math.max(4, Math.round(rawCash * 0.4));
+      augmentTriggers.push('🎲赌狗翻车');
+      resultText = `💀 赌狗狂欢翻车倒扣！${resultText}`;
+    }
+  } else if (rawCash >= 12) {
+    let critChance = 0.24;
+    let backfireChance = 0.26;
+    if (hasAug('hex_lucky_dice')) {
+      critChance = 0.44;
+      backfireChance = 0.10;
+    }
+    if (hasAug('hex_zen_immune') && state.stats.sanity < 40) {
+      critChance += 0.22;
+      augmentTriggers.push('🧘反骨暴击加成');
+    }
+    const roll = nextRandom(rngState);
+    rngState = roll.nextState;
+    if (roll.value < critChance) {
+      rollKind = 'crit';
+      effectiveEffects.cash = Math.round(rawCash * 1.65);
+      resultText = `💥 暴击大赚！${resultText}`;
+    } else if (roll.value < critChance + backfireChance) {
+      rollKind = 'backfire';
+      effectiveEffects.cash = -Math.max(6, Math.round(rawCash * 0.6));
+      resultText = `💀 贪心翻车！计划出了意外，不仅没赚到还倒贴了一笔！`;
+    } else {
+      rollKind = 'normal';
+    }
+  }
+
+  // Apply scaled card deltas first
+  const { next: cardNext, deltas: cardDeltas } = applyStatEffects(state.stats, effectiveEffects);
+  const nextStats: StatMap = { ...cardNext };
+
+  // 2. Post-card Hextech synergies (rule-bending modifications!)
+  const cardCashDelta = cardDeltas.cash ?? 0;
+  const cardRepDelta = cardDeltas.rep ?? 0;
+  const cardHygDelta = cardDeltas.hygiene ?? 0;
+  const cardSanDelta = cardDeltas.sanity ?? 0;
+
+  // 拼多多砍一刀: halve negative cash cost, -2 rep
+  if (hasAug('hex_pdd_discount') && cardCashDelta < 0) {
+    const saved = Math.ceil(Math.abs(cardCashDelta) / 2);
+    nextStats.cash = clampStat(nextStats.cash + saved);
+    nextStats.rep = clampStat(nextStats.rep - 2);
+    augmentTriggers.push(`✂️砍一刀省¥${saved}k`);
+  }
+
+  // 洁癖高溢价: hygiene >= 75 => cash gain * 1.5; hygiene < 50 => -4 sanity
+  if (hasAug('hex_clean_premium')) {
+    if (state.stats.hygiene >= 75 && cardCashDelta > 0) {
+      const bonus = Math.round(cardCashDelta * 0.5);
+      if (bonus > 0) {
+        nextStats.cash = clampStat(nextStats.cash + bonus);
+        augmentTriggers.push(`✨洁癖溢价+¥${bonus}k`);
+      }
+    } else if (nextStats.hygiene < 50) {
+      nextStats.sanity = clampStat(nextStats.sanity - 4);
+      augmentTriggers.push('✨洁癖犯了-4精神');
+    }
+  }
+
+  // 黑红也是红: every point of rep lost turns into +1 cash!
+  if (hasAug('hex_black_red') && cardRepDelta < 0) {
+    const earned = Math.abs(cardRepDelta);
+    nextStats.cash = clampStat(nextStats.cash + earned);
+    augmentTriggers.push(`🔥黑红也是红+¥${earned}k`);
+  }
+
+  // 招财肥橘光环: halve hygiene loss + daily +2 rep, +1 sanity
+  if (hasAug('hex_street_cat')) {
+    if (cardHygDelta < 0) {
+      nextStats.hygiene = clampStat(nextStats.hygiene + Math.floor(Math.abs(cardHygDelta) / 2));
+    }
+    nextStats.rep = clampStat(nextStats.rep + 2);
+    nextStats.sanity = clampStat(nextStats.sanity + 1);
+    augmentTriggers.push('🐱肥橘+2口碑');
+  }
+
+  // 厚脸皮护甲: reduce sanity loss by 35%
+  if (hasAug('hex_thick_skin') && cardSanDelta < 0) {
+    const saved = Math.max(1, Math.round(Math.abs(cardSanDelta) * 0.35));
+    nextStats.sanity = clampStat(nextStats.sanity + saved);
+    augmentTriggers.push(`🛡️厚脸皮+${saved}精神`);
+  }
+
+  // 冰美式续命: safe/sanity-boosting or spending choice rebates +4 cash
+  if (hasAug('hex_iced_americano') && (cardSanDelta > 0 || cardCashDelta < 0)) {
+    nextStats.cash = clampStat(nextStats.cash + 4);
+    augmentTriggers.push('☕冰美式+¥4k');
+  }
+
+  // 热搜体质: Boss day or chain event pays +10 cash
+  if (hasAug('hex_boss_hunter') && (event.boss || event.chainOnly)) {
+    nextStats.cash = clampStat(nextStats.cash + 10);
+    augmentTriggers.push('📱热搜激励+¥10k');
+  }
+
+  // 科技与狠活: low hygiene (<45) saves +5 cash/day
+  if (hasAug('hex_dark_kitchen') && nextStats.hygiene < 45) {
+    nextStats.cash = clampStat(nextStats.cash + 5);
+    augmentTriggers.push('🧪狠活省¥5k');
+  }
+
+  // 天选流量圣体: rep >= 70 earns +4 cash/day, +3 rep every 3 days
+  if (hasAug('hex_traffic_king')) {
+    if (nextStats.rep >= 70) {
+      nextStats.cash = clampStat(nextStats.cash + 4);
+      augmentTriggers.push('👑流量分成+¥4k');
+    }
+    if (state.day % 3 === 0) {
+      nextStats.rep = clampStat(nextStats.rep + 3);
+    }
+  }
+
+  // 冷处理公关: rep > 80 auto-cools -4 rep and earns +2 cash
+  if (hasAug('hex_cool_down') && nextStats.rep > 80) {
+    nextStats.rep = clampStat(nextStats.rep - 4);
+    nextStats.cash = clampStat(nextStats.cash + 2);
+    augmentTriggers.push('🧊冷处理降火-4口碑');
+  }
+
+  // 银色护航类海克斯被动
+  if (hasAug('hex_clean_freak') && state.day % 2 === 0) {
+    nextStats.hygiene = clampStat(nextStats.hygiene + 2);
+  }
+  if (hasAug('hex_word_of_mouth') && nextStats.rep < 35) {
+    nextStats.rep = clampStat(nextStats.rep + 4);
+    augmentTriggers.push('📣邻里撑场+4口碑');
+  }
+  if (hasAug('hex_night_owl') && (state.weather === 'night' || state.weather === 'rain')) {
+    nextStats.cash = clampStat(nextStats.cash + 3);
+    augmentTriggers.push('🦉夜班溢价+¥3k');
+  }
+  if (hasAug('hex_steady_hands')) {
+    nextStats.cash = clampStat(nextStats.cash + 2);
+  }
+
+  // 混沌大乱斗: random street surprise every turn!
+  if (hasAug('hex_chaotic_aram')) {
+    const cRoll = nextRandom(rngState);
+    rngState = cRoll.nextState;
+    if (cRoll.value < 0.35) {
+      nextStats.cash = clampStat(nextStats.cash + 7);
+      augmentTriggers.push('🎰奇遇·天降团购+¥7k');
+    } else if (cRoll.value < 0.65) {
+      nextStats.rep = clampStat(nextStats.rep + 5);
+      nextStats.sanity = clampStat(nextStats.sanity + 4);
+      augmentTriggers.push('🎰奇遇·路人夸爆');
+    } else if (cRoll.value < 0.85) {
+      nextStats.hygiene = clampStat(nextStats.hygiene - 6);
+      nextStats.cash = clampStat(nextStats.cash + 5);
+      augmentTriggers.push('🎰奇遇·爆单乱成一团');
+    } else {
+      nextStats.cash = clampStat(nextStats.cash - 5);
+      nextStats.sanity = clampStat(nextStats.sanity - 4);
+      augmentTriggers.push('🎰奇遇·突然跳闸-¥5k');
+    }
+  }
+
+  // 3. Deduct daily operating rent/utilities
+  nextStats.cash = clampStat(nextStats.cash - upkeep);
+
+  // Recompute exact final net deltas for floating UI badges
+  const deltas: Partial<Record<StatKey, number>> = {};
+  for (const k of STAT_KEYS) {
+    const diff = nextStats[k] - state.stats[k];
+    if (diff !== 0) deltas[k] = diff;
+  }
 
   const chainQueue = [...state.chainQueue];
   let chainTriggered = false;
@@ -349,6 +675,7 @@ export function applyChoice(
 
   const tentative: GameState = {
     ...state,
+    rngState,
     day: nextDay,
     stats: nextStats,
     peakCash,
@@ -362,8 +689,11 @@ export function applyChoice(
       eventTitle: event.title,
       eventRole: event.role,
       choiceLabel: choice.label,
-      resultText: choice.resultText,
+      resultText,
       deltas,
+      upkeepPaid: upkeep,
+      rollKind,
+      augmentTriggers: augmentTriggers.length > 0 ? augmentTriggers : undefined,
       headline: choice.headline,
       chainTriggered,
     },
@@ -381,32 +711,116 @@ export function applyChoice(
     };
   }
 
-  return drawNextEvent(tentative, pack);
+  let drawn = drawNextEvent(tentative, pack);
+  if (AUGMENT_DAYS.includes(drawn.day) && drawn.augments.length < AUGMENT_DAYS.length) {
+    const { offer, nextState } = createAugmentOffer(
+      drawn.day,
+      drawn.augments,
+      [],
+      drawn.rngState
+    );
+    drawn = {
+      ...drawn,
+      rngState: nextState,
+      pendingAugmentOffer: offer,
+    };
+  }
+  return drawn;
+}
+
+export function canTableFlip(state: GameState): boolean {
+  if (state.endingKey || state.flipsLeft <= 0) return false;
+  return state.day > state.flipCooldownUntilDay;
+}
+
+export function canRefillFlip(state: GameState): boolean {
+  if (state.endingKey || state.flipsLeft > 0) return false;
+  return state.flipRefillsUsed < 1;
 }
 
 export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
-  if (state.endingKey || state.flipsLeft <= 0) return state;
+  if (!canTableFlip(state)) return state;
   const event = getEventById(pack, state.currentEventId);
   if (!event) return state;
 
+  const hasFlipKing = state.augments.includes('hex_flip_king');
+  const hasBlackRed = state.augments.includes('hex_black_red');
+  const augmentTriggers: string[] = [];
+
   let rngState = state.rngState;
-  let outcome = event.flipOutcome;
-  if (!outcome) {
-    const step = nextRandom(rngState);
-    rngState = step.nextState;
-    outcome =
-      pack.genericFlips[Math.floor(step.value * pack.genericFlips.length)] ??
-      pack.genericFlips[0];
+  const riskRoll = nextRandom(rngState);
+  rngState = riskRoll.nextState;
+  const isViralSuccess = hasFlipKing || riskRoll.value < 0.55;
+
+  let outcome;
+  if (isViralSuccess) {
+    if (event.flipOutcome) {
+      outcome = event.flipOutcome;
+    } else if (event.avatarKey === 'cat' || event.mood === 'calm') {
+      outcome = {
+        label: '突然花式摇杯·整活出圈！',
+        effects: { cash: 10, rep: 14, sanity: 14, hygiene: -6 },
+        resultText: '你突然在吧台表演一段发疯式花式摇杯/颠锅，现场路人笑疯疯狂拍视频打卡！',
+        headline: '#小店老板突然花式发疯整活 意外爆单',
+        viral: true,
+      };
+    } else {
+      const step = nextRandom(rngState);
+      rngState = step.nextState;
+      const viralFlips = pack.genericFlips.filter((f) => f.viral);
+      const pool = viralFlips.length > 0 ? viralFlips : pack.genericFlips;
+      outcome = pool[Math.floor(step.value * pool.length)] ?? pack.genericFlips[0];
+    }
+  } else {
+    // 45% high-risk backfire: smashed equipment & fined!
+    outcome = {
+      label: '掀桌翻车·砸坏设备赔大钱！',
+      effects: { cash: -12, rep: -8, hygiene: -10, sanity: 10 },
+      resultText: '你一怒之下掀翻操作台，没拍上热搜反而砸坏了设备还得赔清理费，唯一安慰是骂爽了一点！',
+      headline: '#老板当场发飙砸自家摊位 赔了维修费',
+      viral: false,
+    };
   }
 
-  const { next: nextStats, deltas } = applyStatEffects(state.stats, outcome.effects);
+  const { next: afterOutcome, deltas: rawDeltas } = applyStatEffects(state.stats, outcome.effects);
+  const nextStats: StatMap = { ...afterOutcome };
+
+  // Table Flip vents anger — NEVER pushes sanity past 82 into accidental Zen Overheat!
+  if (nextStats.sanity > 82 && state.stats.sanity <= 82) {
+    nextStats.sanity = 82;
+  } else if (nextStats.sanity > state.stats.sanity && state.stats.sanity > 82) {
+    nextStats.sanity = state.stats.sanity;
+  }
+
+  // Prismatic synergy: 狂暴掀桌王 grants +8 bonus cash
+  if (hasFlipKing) {
+    nextStats.cash = clampStat(nextStats.cash + 8);
+    augmentTriggers.push('💥掀桌王+¥8k');
+  }
+
+  // Prismatic synergy: 黑红也是红 turns flip rep loss into cash!
+  if (hasBlackRed && (rawDeltas.rep ?? 0) < 0) {
+    const earned = Math.abs(rawDeltas.rep ?? 0);
+    nextStats.cash = clampStat(nextStats.cash + earned);
+    augmentTriggers.push(`🔥黑红也是红+¥${earned}k`);
+  }
+
+  const upkeep = getDailyUpkeep(state.day, state.augments);
+  nextStats.cash = clampStat(nextStats.cash - upkeep);
+
+  const deltas: Partial<Record<StatKey, number>> = {};
+  for (const k of STAT_KEYS) {
+    const diff = nextStats[k] - state.stats[k];
+    if (diff !== 0) deltas[k] = diff;
+  }
+
   const headlines = [...state.headlines, outcome.headline];
   const timelineLog: TimelineEntry[] = [
     ...state.timelineLog,
     {
       day: state.day,
       title: `${event.title}·掀桌`,
-      outcomeTag: outcome.viral ? '爆上热搜' : '当场发疯',
+      outcomeTag: outcome.viral ? '爆上热搜' : '砸店翻车',
       priority: 45,
     },
   ];
@@ -421,6 +835,7 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
     peakCash,
     flipsLeft: state.flipsLeft - 1,
     flipsUsed: state.flipsUsed + 1,
+    flipCooldownUntilDay: state.day + (hasFlipKing ? 1 : 2),
     headlines,
     timelineLog,
     turnCount: state.turnCount + 1,
@@ -432,6 +847,9 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
       choiceLabel: outcome.label,
       resultText: outcome.resultText,
       deltas,
+      upkeepPaid: upkeep,
+      rollKind: outcome.viral ? 'crit' : 'backfire',
+      augmentTriggers: augmentTriggers.length > 0 ? augmentTriggers : undefined,
       headline: outcome.headline,
       viral: outcome.viral,
     },
@@ -449,7 +867,21 @@ export function applyTableFlip(state: GameState, pack: ShopPack): GameState {
     };
   }
 
-  return drawNextEvent(tentative, pack);
+  let drawn = drawNextEvent(tentative, pack);
+  if (AUGMENT_DAYS.includes(drawn.day) && drawn.augments.length < AUGMENT_DAYS.length) {
+    const { offer, nextState } = createAugmentOffer(
+      drawn.day,
+      drawn.augments,
+      [],
+      drawn.rngState
+    );
+    drawn = {
+      ...drawn,
+      rngState: nextState,
+      pendingAugmentOffer: offer,
+    };
+  }
+  return drawn;
 }
 
 export function canRevive(state: GameState, pack: ShopPack): boolean {
@@ -512,10 +944,11 @@ export function applyRevive(state: GameState, pack: ShopPack): GameState {
 }
 
 export function grantRefillFlip(state: GameState): GameState {
-  if (state.endingKey) return state;
+  if (!canRefillFlip(state)) return state;
   return {
     ...state,
     flipsLeft: state.flipsLeft + 1,
+    flipRefillsUsed: state.flipRefillsUsed + 1,
   };
 }
 
@@ -612,6 +1045,10 @@ export function buildRunSummary(state: GameState, pack: ShopPack): RunSummary {
     `挑战口令 #${state.seedCode}，不服来破！`,
   ].join('\n');
 
+  const augments: AugmentDef[] = state.augments
+    .map((id) => getAugmentById(id))
+    .filter((a): a is AugmentDef => Boolean(a));
+
   return {
     shopName: state.shopName,
     packName: pack.name,
@@ -626,6 +1063,7 @@ export function buildRunSummary(state: GameState, pack: ShopPack): RunSummary {
     beatPercent,
     seedCode: state.seedCode,
     uniqueCouponCode,
+    augments,
     headlines: state.headlines,
     highlights,
     flipsUsed: state.flipsUsed,

@@ -82,8 +82,9 @@ function drawReceiptInternal(
 ): void {
   const sp = summary.sponsor;
   const hasSponsor = sp.enabled;
+  const hasAugments = summary.augments.length > 0;
   const W = 720;
-  const H = hasSponsor ? 1240 : 1100;
+  const H = (hasSponsor ? 1240 : 1100) + (hasAugments ? 78 : 0);
   ctx.canvas.width = W;
   ctx.canvas.height = H;
 
@@ -239,6 +240,63 @@ function drawReceiptInternal(
       ctx.fillText(hlLines[1], left + 14, y + 32);
     }
     y += boxH + 14;
+  }
+
+  // Chosen Hextech Augments Showcase
+  if (hasAugments) {
+    drawDashedLine(y);
+    y += 28;
+    ctx.fillStyle = subInk;
+    ctx.font = `800 18px ${monoStack}`;
+    ctx.fillText('HEXTECH BUILDS / 本局海克斯构筑', left, y);
+    y += 32;
+
+    let ax = left;
+    for (const aug of summary.augments.slice(0, 4)) {
+      const tierTag = aug.tier === 'prismatic' ? '彩' : aug.tier === 'gold' ? '金' : '银';
+      const label = `[${tierTag}]${aug.name}`;
+      ctx.font = `800 17px ${fontStack}`;
+      const aw = ctx.measureText(label).width + 20;
+      if (ax + aw > right) break;
+
+      ctx.fillStyle =
+        aug.tier === 'prismatic'
+          ? isGold
+            ? '#4C1D95'
+            : '#F3E8FF'
+          : aug.tier === 'gold'
+            ? isGold
+              ? '#422006'
+              : '#FEF9C3'
+            : isGold
+              ? '#334155'
+              : '#F1F5F9';
+      ctx.strokeStyle =
+        aug.tier === 'prismatic'
+          ? '#9333EA'
+          : aug.tier === 'gold'
+            ? '#CA8A04'
+            : '#64748B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(ax, y - 20, aw, 30, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle =
+        aug.tier === 'prismatic'
+          ? isGold
+            ? '#E9D5FF'
+            : '#6B21A8'
+          : aug.tier === 'gold'
+            ? isGold
+              ? '#FDE047'
+              : '#854D0E'
+            : ink;
+      ctx.fillText(label, ax + 10, y + 1);
+      ax += aw + 8;
+    }
+    y += 22;
   }
 
   // POS Itemized Highlights ("本局名场面流水明细")

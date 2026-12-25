@@ -151,11 +151,13 @@ describe('核心状态机：Boss日、连锁、掀桌、复活与盈利评级', 
     expect(state.currentEventId).toBe('mt_chain_spoiled');
   });
 
-  it('掀桌 Joker 房东涨租为正向进账并写入流水明细', () => {
+  it('掀桌 Joker 房东涨租写入流水明细，且持有狂暴掀桌王时稳赚进账', () => {
     const pack = getPackById('milktea');
     let state = createInitialState(pack, { seedCode: '7777' });
     state = {
       ...state,
+      pendingAugmentOffer: null,
+      augments: ['hex_flip_king'],
       currentEventId: 'mt_boss_rent',
       stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
     };

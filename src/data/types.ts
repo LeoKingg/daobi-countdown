@@ -133,9 +133,29 @@ export interface LastResolution {
   choiceLabel: string;
   resultText: string;
   deltas: Partial<Record<StatKey, number>>;
+  upkeepPaid?: number;
+  rollKind?: 'crit' | 'backfire' | 'normal';
+  augmentTriggers?: string[];
   headline?: string;
   viral?: boolean;
   chainTriggered?: boolean;
+}
+
+export type AugmentTier = 'silver' | 'gold' | 'prismatic';
+
+export interface AugmentDef {
+  id: string;
+  name: string;
+  tier: AugmentTier;
+  icon: string;
+  buildTag: string;
+  desc: string;
+}
+
+export interface AugmentOffer {
+  day: number;
+  choices: string[];
+  rerollsLeft: number;
 }
 
 export interface GameState {
@@ -150,8 +170,12 @@ export interface GameState {
   peakCash: number;
   flipsLeft: number;
   flipsUsed: number;
+  flipRefillsUsed: number;
+  flipCooldownUntilDay: number;
   revivesLeft: number;
   revivedOnce: boolean;
+  augments: string[];
+  pendingAugmentOffer: AugmentOffer | null;
   currentEventId: string | null;
   usedEventIds: string[];
   seenBossIds: string[];
@@ -179,6 +203,7 @@ export interface RunSummary {
   beatPercent: number;
   seedCode: string;
   uniqueCouponCode: string;
+  augments: AugmentDef[];
   headlines: string[];
   highlights: TimelineEntry[];
   flipsUsed: number;

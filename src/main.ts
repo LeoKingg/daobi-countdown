@@ -1,17 +1,24 @@
 import './ui/styles.css';
 
+import { bgm } from './audio/bgm';
 import { sfx } from './audio/sfx';
 import {
   applyChoice,
   applyRevive,
   applyTableFlip,
   buildRunSummary,
+  canRefillFlip,
   canRevive,
+  canTableFlip,
   cashStatToYuan,
   createInitialState,
+  getDailyUpkeep,
   getEventById,
+  getPendingAugmentOffer,
   grantRefillFlip,
+  rerollAugmentOffer,
   scaleEffectDelta,
+  selectAugment,
   STAT_KEYS,
   STAT_META,
 } from './core/engine';
@@ -25,6 +32,7 @@ import {
   getDailySeedCode,
   normalizeSeedCode,
 } from './core/rng';
+import { getAugmentById } from './data/augments';
 import { getPackById, resolvePackWithSponsor, SHOP_PACKS } from './data/packs';
 import type { GameState, ShopPack, SponsorConfig, StatKey } from './data/types';
 import { renderReceiptDataUrlAsync } from './render/receipt';
@@ -76,12 +84,38 @@ const ctx: AppContext = {
 
 const appEl = document.getElementById('app')!;
 
+const SVG_MUSIC_ON = `<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`;
+const SVG_MUSIC_OFF = `<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><line x1="2" y1="2" x2="22" y2="22"></line></svg>`;
 const SVG_SOUND_ON = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
 const SVG_SOUND_OFF = `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
 const SVG_HOME = `<svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"></path><path d="M5 9.5V20h14V9.5"></path></svg>`;
 
 function currentPack(): ShopPack {
   return resolvePackWithSponsor(getPackById(ctx.selectedPackId), ctx.sponsorOverride);
+}
+
+function syncBgmMood(): void {
+  const pack = currentPack();
+  bgm.setScene(pack.sceneType);
+  if (ctx.screen !== 'playing' || !ctx.state) {
+    bgm.setIntensity('normal');
+    return;
+  }
+  if (getPendingAugmentOffer(ctx.state)) {
+    bgm.setIntensity('augment');
+    return;
+  }
+  const ev = getEventById(pack, ctx.state.currentEventId);
+  const s = ctx.state.stats;
+  const anyDanger =
+    Boolean(ev?.boss) ||
+    s.cash <= 20 ||
+    s.rep <= 20 ||
+    s.rep >= 84 ||
+    s.hygiene <= 20 ||
+    s.sanity <= 20 ||
+    (s.sanity >= 84 && !ctx.state.augments.includes('hex_zen_immune'));
+  bgm.setIntensity(anyDanger ? 'tense' : 'normal');
 }
 
 function showToast(text: string): void {
@@ -91,7 +125,7 @@ function showToast(text: string): void {
   ctx.toastTimer = window.setTimeout(() => {
     ctx.toastText = '';
     render();
-  }, 2200);
+  }, 2400);
 }
 
 function triggerShake(): void {
@@ -131,19 +165,34 @@ function startNewGame(opts?: { seedCode?: string; goldenReceipt?: boolean }): vo
   ctx.showingEndingModal = false;
   ctx.receiptUrl = '';
   ctx.lastDeltas = {};
+
+  bgm.setScene(pack.sceneType);
+  bgm.start();
+  syncBgmMood();
+  if (getPendingAugmentOffer(ctx.state)) {
+    sfx.playAugmentOpen();
+  }
   render();
 }
 
 function handleChoice(side: 'left' | 'right'): void {
   if (!ctx.state || ctx.showingEndingModal || ctx.state.endingKey) return;
+  if (getPendingAugmentOffer(ctx.state)) return;
+
   const pack = currentPack();
   sfx.playSwipe();
   const next = applyChoice(ctx.state, pack, side);
   ctx.lastDeltas = next.lastResolution?.deltas ?? {};
   ctx.state = next;
 
+  const rk = next.lastResolution?.rollKind;
   const cashDelta = ctx.lastDeltas.cash ?? 0;
-  if (cashDelta >= 8) {
+  if (rk === 'crit') {
+    sfx.playCrit();
+  } else if (rk === 'backfire') {
+    sfx.playDanger();
+    triggerShake();
+  } else if (cashDelta >= 8) {
     sfx.playCash();
   } else if (cashDelta <= -8 || (ctx.lastDeltas.hygiene ?? 0) <= -8) {
     sfx.playDanger();
@@ -155,20 +204,28 @@ function handleChoice(side: 'left' | 'right'): void {
     const isWin = pack.endings[next.endingKey].victory;
     if (isWin) sfx.playVictory();
     else sfx.playBankrupt();
+  } else if (getPendingAugmentOffer(next)) {
+    sfx.playAugmentOpen();
   } else {
     const nextEv = getEventById(pack, next.currentEventId);
     if (nextEv?.boss) {
       sfx.playBossAlert();
     }
   }
+  syncBgmMood();
   render();
 }
 
 function handleTableFlip(): void {
   if (!ctx.state || ctx.showingEndingModal || ctx.state.endingKey) return;
+  if (getPendingAugmentOffer(ctx.state)) return;
   const pack = currentPack();
 
   if (ctx.state.flipsLeft <= 0) {
+    if (!canRefillFlip(ctx.state)) {
+      showToast('本局掀桌机会已全部用尽！');
+      return;
+    }
     void adapter.requestReward('refillFlip').then((res) => {
       if (res.granted && ctx.state) {
         ctx.state = grantRefillFlip(ctx.state);
@@ -176,6 +233,12 @@ function handleTableFlip(): void {
         showToast(res.message);
       }
     });
+    return;
+  }
+
+  if (!canTableFlip(ctx.state)) {
+    const remain = ctx.state.flipCooldownUntilDay - ctx.state.day + 1;
+    showToast(`正在收拾上次掀桌的烂摊子，冷却还剩 ${remain} 天！`);
     return;
   }
 
@@ -190,8 +253,29 @@ function handleTableFlip(): void {
     const isWin = pack.endings[next.endingKey].victory;
     if (isWin) sfx.playVictory();
     else sfx.playBankrupt();
+  } else if (getPendingAugmentOffer(next)) {
+    sfx.playAugmentOpen();
   }
+  syncBgmMood();
   render();
+}
+
+function handleSelectAugment(augmentId: string): void {
+  if (!ctx.state) return;
+  const aug = getAugmentById(augmentId);
+  ctx.state = selectAugment(ctx.state, augmentId);
+  sfx.playAugmentPick();
+  syncBgmMood();
+  showToast(aug ? `已装配【${aug.name}】：${aug.buildTag}` : '海克斯已生效！');
+}
+
+function handleRerollAugment(): void {
+  if (!ctx.state) return;
+  const offer = getPendingAugmentOffer(ctx.state);
+  if (!offer || offer.rerollsLeft <= 0) return;
+  ctx.state = rerollAugmentOffer(ctx.state);
+  sfx.playAugmentOpen();
+  showToast('🎲 已刷新 3 个全新海克斯！');
 }
 
 async function enterEndingScreen(): Promise<void> {
@@ -201,6 +285,7 @@ async function enterEndingScreen(): Promise<void> {
   const summary = buildRunSummary(ctx.state, pack);
   ctx.receiptUrl = await renderReceiptDataUrlAsync(summary);
   ctx.screen = 'ending';
+  syncBgmMood();
   sfx.playReceiptPrint();
   render();
 }
@@ -216,6 +301,7 @@ function handleRevive(): void {
       ctx.showingEndingModal = false;
       ctx.receiptUrl = '';
       ctx.lastDeltas = {};
+      syncBgmMood();
       sfx.playVictory();
       showToast(res.message);
     }
@@ -271,20 +357,27 @@ function renderTopHeader(showRunMeta: boolean): string {
   const s = ctx.state;
   const ev = s ? getEventById(pack, s.currentEventId) : null;
   const isBoss = Boolean(ev?.boss);
+  const upkeep = s ? getDailyUpkeep(s.day, s.augments) : 0;
 
   return `
     <header class="top-bar">
       ${
         showRunMeta && s
           ? `<div class="day-pill ${isBoss ? 'boss' : ''}">
-               ${isBoss ? '🚨 BOSS日' : '📅'} 第 ${s.day}/${pack.targetDays} 天
+               ${isBoss ? '🚨 BOSS' : '📅'} ${s.day}/${pack.targetDays}天
              </div>
-             <div class="cash-pill">¥${cashStatToYuan(s.stats.cash).toLocaleString('zh-CN')}</div>`
+             <div style="display:flex;align-items:center;gap:5px;">
+               <div class="cash-pill">¥${cashStatToYuan(s.stats.cash).toLocaleString('zh-CN')}</div>
+               <span class="upkeep-chip" title="每日房租水电固定成本">日耗-¥${upkeep}k</span>
+             </div>`
           : `<div class="day-pill" id="secret-brand-trigger">🔥 倒闭倒计时</div>
              <div class="cash-pill">#${ctx.seedInput}</div>`
       }
       <div class="icon-actions">
-        <button class="icon-btn" id="btn-mute" title="开关音效" aria-label="开关音效">
+        <button class="icon-btn ${bgm.isMuted() ? 'muted' : ''}" id="btn-bgm" title="开关BGM音乐" aria-label="开关BGM音乐">
+          ${bgm.isMuted() ? SVG_MUSIC_OFF : SVG_MUSIC_ON}
+        </button>
+        <button class="icon-btn ${sfx.isMuted() ? 'muted' : ''}" id="btn-mute" title="开关交互音效" aria-label="开关交互音效">
           ${sfx.isMuted() ? SVG_SOUND_OFF : SVG_SOUND_ON}
         </button>
         ${
@@ -302,16 +395,16 @@ function renderStartScreen(): string {
     ${renderTopHeader(false)}
     <main class="start-screen">
       <section class="hero-card">
-        <span class="hero-stamp">30天硬核挑战</span>
+        <span class="hero-stamp">海克斯大乱斗版</span>
         <h1 class="hero-title" id="hero-title-tap">倒闭倒计时</h1>
         <p class="hero-sub">
-          辞职带积蓄开街边小店！四项<strong>归 0 必倒闭</strong>，<strong>口碑/精神冲到 100 也会乐极生悲</strong>；死死控在安全区扛满 30 天，或滚到 <strong>¥100,000</strong> 直接上市！
+          开局抽<strong>银/金/彩海克斯强化</strong>定流派！每日扣房租、贪钱会暴击也会翻车，死死控衡扛满 30 天或滚到 <strong>¥100,000</strong> 上市！
         </p>
         <div class="rule-pills">
-          <div class="rule-pill">¥资金 100上市</div>
-          <div class="rule-pill">★口碑 控1~99</div>
-          <div class="rule-pill">✦卫生 防归零</div>
-          <div class="rule-pill">⚡精神 控1~99</div>
+          <div class="rule-pill">¥资金100上市</div>
+          <div class="rule-pill">★口碑控1~99</div>
+          <div class="rule-pill">✦卫生防归零</div>
+          <div class="rule-pill">⚡精神控1~99</div>
         </div>
       </section>
 
@@ -346,7 +439,7 @@ function renderStartScreen(): string {
 
       <section class="field-group">
         <div class="field-label">
-          <span>⚔️ 4位挑战口令（同口令抽到相同牌局节奏）</span>
+          <span>⚔️ 4位挑战口令（同口令抽到相同海克斯与牌局）</span>
           <button class="mini-btn" id="btn-daily-seed">今日同题</button>
         </div>
         <div class="field-row">
@@ -363,15 +456,58 @@ function renderStartScreen(): string {
         </div>
       </section>
 
-      <button class="primary-btn" id="btn-start">🚀 砸锅卖铁，立刻开业！</button>
+      <button class="primary-btn" id="btn-start">🚀 抽海克斯，立刻开业！</button>
     </main>
+  `;
+}
+
+function renderAugmentOverlay(s: GameState): string {
+  const offer = getPendingAugmentOffer(s);
+  if (!offer) return '';
+
+  const tierLabel = {
+    prismatic: '🌈 彩色棱镜',
+    gold: '🟡 金色强化',
+    silver: '⚪ 银色强化',
+  };
+
+  const cardsHtml = offer.choices
+    .map((id) => {
+      const aug = getAugmentById(id);
+      if (!aug) return '';
+      return `
+        <button class="augment-card ${aug.tier}" data-aug-pick="${aug.id}">
+          <div class="augment-card-top">
+            <span class="augment-name">${aug.icon} ${escapeHtml(aug.name)}</span>
+            <span class="augment-tier-pill">${tierLabel[aug.tier]} · ${escapeHtml(aug.buildTag)}</span>
+          </div>
+          <div class="augment-desc">${escapeHtml(aug.desc)}</div>
+        </button>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="augment-overlay" id="augment-overlay">
+      <div class="augment-sheet">
+        <div class="augment-header">
+          <span class="augment-kicker">✨ 第 ${offer.day} 天 · 海克斯强化三选一</span>
+          <h2 class="augment-title">选择你的本局流派强化</h2>
+          <p class="augment-sub">不同海克斯可互相联动套娃，并印上最终清算小票！</p>
+        </div>
+        <div class="augment-cards">${cardsHtml}</div>
+        <button class="reroll-btn" id="btn-reroll-aug" ${offer.rerollsLeft <= 0 ? 'disabled' : ''}>
+          ${offer.rerollsLeft > 0 ? `🎲 赌一把手气！免费刷新（剩 ${offer.rerollsLeft} 次）` : '🎲 本轮刷新已用完，选一个开干吧'}
+        </button>
+      </div>
+    </div>
   `;
 }
 
 function renderLiveTicker(s: GameState): string {
   const res = s.lastResolution;
   if (!res) {
-    return `<div class="live-ticker idle">👆 左右滑动卡片或直接点击下方选项，开干第一天！</div>`;
+    return `<div class="live-ticker idle">👆 左右滑动卡片或直接点击下方选项，小心房租与贪心翻车！</div>`;
   }
 
   const deltaHtml = STAT_KEYS.map((k) => {
@@ -380,12 +516,24 @@ function renderLiveTicker(s: GameState): string {
     return `<span class="ticker-pill ${v > 0 ? 'pos' : 'neg'}">${STAT_META[k].label}${v > 0 ? '+' : ''}${v}</span>`;
   }).join('');
 
+  const rollPrefix =
+    res.rollKind === 'crit'
+      ? '💥暴击! '
+      : res.rollKind === 'backfire'
+        ? '💀翻车! '
+        : '';
+
   const prefix =
     res.action === 'flip'
-      ? `💥 DAY${res.day} 掀桌热搜`
+      ? `${res.viral ? '💥 DAY' + res.day + ' 掀桌热搜' : '💀 DAY' + res.day + ' 掀桌翻车'}`
       : res.action === 'revive'
         ? `⚡ DAY${res.day} 绝地续命`
-        : `DAY${res.day} · ${escapeHtml(res.choiceLabel)}`;
+        : `${rollPrefix}DAY${res.day} · ${escapeHtml(res.choiceLabel)}`;
+
+  const augBadges =
+    res.augmentTriggers && res.augmentTriggers.length > 0
+      ? ` 【${res.augmentTriggers.join(' / ')}】`
+      : '';
 
   const extra = res.headline
     ? ` 🔥 ${escapeHtml(res.headline)}`
@@ -394,12 +542,12 @@ function renderLiveTicker(s: GameState): string {
       : '';
 
   return `
-    <section class="live-ticker ${res.viral || res.action === 'flip' ? 'viral' : ''}">
+    <section class="live-ticker ${res.viral || res.rollKind === 'backfire' || res.action === 'flip' ? 'viral' : ''}">
       <div class="ticker-head">
         <span class="ticker-badge">${prefix}</span>
         <div class="ticker-deltas">${deltaHtml}</div>
       </div>
-      <div class="ticker-text">${escapeHtml(res.resultText)}${extra}</div>
+      <div class="ticker-text">${escapeHtml(res.resultText)}${escapeHtml(augBadges)}${extra}</div>
     </section>
   `;
 }
@@ -431,7 +579,7 @@ function renderEndingModal(s: GameState, pack: ShopPack): string {
           reviveAllowed && rc
             ? `
             <div class="revive-inline-box">
-              <div class="revive-inline-title">💡 还有一次救急机会：${escapeHtml(rc.title)}</div>
+              <div class="revive-inline-title">💡 救急机会（剩 ${s.revivesLeft} 次）：${escapeHtml(rc.title)}</div>
               <div class="revive-inline-desc">${escapeHtml(rc.desc)}</div>
               <button class="primary-btn" id="btn-revive">${escapeHtml(rc.buttonLabel)}</button>
             </div>
@@ -450,11 +598,13 @@ function renderPlayingScreen(): string {
   const s = ctx.state!;
   const pack = currentPack();
   const ev = getEventById(pack, s.currentEventId);
+  const zenImmune = s.augments.includes('hex_zen_immune');
+  const flipKing = s.augments.includes('hex_flip_king');
 
   const statsHtml = STAT_KEYS.map((k) => {
     const val = s.stats[k];
     const meta = STAT_META[k];
-    const hasOverheat = k === 'rep' || k === 'sanity';
+    const hasOverheat = k === 'rep' || (k === 'sanity' && !zenImmune);
     const lowDanger = val <= 20;
     const highDanger = hasOverheat && val >= 84;
     const ipoNear = k === 'cash' && val >= 80;
@@ -465,7 +615,13 @@ function renderPlayingScreen(): string {
         ? `<span class="stat-delta ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}</span>`
         : '';
 
-    let hint = hasOverheat ? '控 1~99' : k === 'cash' ? '100 上市' : '防归零';
+    let hint = hasOverheat
+      ? '控 1~99'
+      : k === 'cash'
+        ? '100 上市'
+        : k === 'sanity' && zenImmune
+          ? '🧘免疫过热'
+          : '防归零';
     if (lowDanger) hint = '⚠ 告急!';
     else if (highDanger) hint = k === 'rep' ? '🔥 过热!' : '🫠 太佛!';
     else if (ipoNear) hint = '🏆 冲上市!';
@@ -485,6 +641,19 @@ function renderPlayingScreen(): string {
       </div>
     `;
   }).join('');
+
+  const augBarHtml =
+    s.augments.length > 0
+      ? `<div class="aug-bar">
+           ${s.augments
+             .map((id) => {
+               const a = getAugmentById(id);
+               if (!a) return '';
+               return `<button class="aug-chip ${a.tier}" data-aug-info="${a.id}">${a.icon} ${escapeHtml(a.name)}</button>`;
+             })
+             .join('')}
+         </div>`
+      : '';
 
   const cardHtml = ev
     ? `
@@ -519,25 +688,46 @@ function renderPlayingScreen(): string {
           </button>
         </div>
       </article>
-      <div class="swipe-hint">按住卡片左右微拖，可看顶部大小圆点预测影响力度<span class="kbd-only"> · 空格掀桌</span></div>
+      <div class="swipe-hint">高利润选项有暴击/翻车风险 · 微拖看顶部大小圆点<span class="kbd-only"> · 空格掀桌</span></div>
     `
     : '';
+
+  // Smart Table Flip button state (limited + 2-day cooldown + risk display!)
+  const inCooldown = s.flipsLeft > 0 && s.day <= s.flipCooldownUntilDay;
+  const cdRemain = Math.max(1, s.flipCooldownUntilDay - s.day + 1);
+  const refillOk = canRefillFlip(s);
+  let flipText = '';
+  let flipClass = 'flip-btn';
+  let flipDisabled = false;
+
+  if (inCooldown) {
+    flipText = `🧹 收拾烂摊子中（冷却 ${cdRemain} 天，剩 ${s.flipsLeft} 次）`;
+    flipDisabled = true;
+  } else if (s.flipsLeft > 0) {
+    flipText = flipKing
+      ? `💥 掀桌王 · 100%暴击热搜+¥8k（剩 ${s.flipsLeft} 次）`
+      : `💥 掀桌赌命 · 55%爆热搜 / 45%砸店（剩 ${s.flipsLeft} 次）`;
+  } else if (refillOk) {
+    flipText = '🔥 憋不住了？补 1 次掀桌机会（本局限补 1 次）';
+    flipClass = 'flip-btn refill';
+  } else {
+    flipText = '🪑 桌子已掀烂（本局掀桌次数已用尽）';
+    flipDisabled = true;
+  }
 
   return `
     ${renderTopHeader(true)}
     <section class="stats-grid">${statsHtml}</section>
+    ${augBarHtml}
     <section class="scene-wrap">${renderShopScene(s, pack, ev)}</section>
     ${renderLiveTicker(s)}
     <main class="card-stage">${cardHtml}</main>
     <footer class="bottom-bar">
-      <button class="flip-btn ${s.flipsLeft <= 0 ? 'refill' : ''}" id="btn-flip">
-        ${
-          s.flipsLeft > 0
-            ? `💥 忍无可忍 · 掀桌发疯（剩 ${s.flipsLeft} 次）`
-            : '🔥 憋不住了？重新蓄满 1 次掀桌机会'
-        }
+      <button class="${flipClass}" id="btn-flip" ${flipDisabled ? 'disabled' : ''}>
+        ${flipText}
       </button>
     </footer>
+    ${renderAugmentOverlay(s)}
     ${renderEndingModal(s, pack)}
   `;
 }
@@ -600,7 +790,7 @@ function renderEndingScreen(): string {
       </section>
 
       <button class="primary-btn" id="btn-replay-new" style="background:#1f1b18;color:#fde047;">
-        🎲 换新口令再开一家店
+        🎲 换新口令再抽海克斯开店
       </button>
     </main>
   `;
@@ -675,7 +865,7 @@ function renderSponsorDrawer(): string {
 
 function bindCardSwipe(): void {
   const card = document.getElementById('decision-card');
-  if (!card || !ctx.state || ctx.showingEndingModal) return;
+  if (!card || !ctx.state || ctx.showingEndingModal || getPendingAugmentOffer(ctx.state)) return;
   const pack = currentPack();
   const ev = getEventById(pack, ctx.state.currentEventId);
   if (!ev) return;
@@ -695,8 +885,8 @@ function bindCardSwipe(): void {
       const raw = eff[k];
       if (typeof raw === 'number' && raw !== 0) {
         const mag = Math.abs(scaleEffectDelta(k, raw));
-        el.classList.toggle('preview-big', mag >= 9);
-        el.classList.toggle('preview-small', mag < 9);
+        el.classList.toggle('preview-big', mag >= 8);
+        el.classList.toggle('preview-small', mag < 8);
       } else {
         el.classList.remove('preview-big', 'preview-small');
       }
@@ -775,19 +965,31 @@ function handleSecretBrandTap(): void {
 }
 
 function bindEvents(): void {
+  document.getElementById('btn-bgm')?.addEventListener('click', () => {
+    if (!bgm.isPlaying()) {
+      bgm.setScene(currentPack().sceneType);
+      bgm.start();
+      if (bgm.isMuted()) bgm.toggleMute();
+      showToast('🎵 背景音乐已开启');
+      return;
+    }
+    const muted = bgm.toggleMute();
+    showToast(muted ? '🔇 背景音乐已关闭' : '🎵 背景音乐已开启');
+  });
+
   document.getElementById('btn-mute')?.addEventListener('click', () => {
     const muted = sfx.toggleMute();
-    showToast(muted ? '音效已静音' : '音效已开启');
+    showToast(muted ? '交互音效已静音' : '交互音效已开启');
   });
 
   document.getElementById('btn-home')?.addEventListener('click', () => {
     sfx.playClick();
     ctx.screen = 'start';
     ctx.showingEndingModal = false;
+    syncBgmMood();
     render();
   });
 
-  // Secret 5-tap entry on title for B2B brand workbench (invisible to regular players & reviewers)
   document.getElementById('hero-title-tap')?.addEventListener('click', handleSecretBrandTap);
   document.getElementById('secret-brand-trigger')?.addEventListener('click', handleSecretBrandTap);
 
@@ -800,6 +1002,7 @@ function bindEvents(): void {
       ctx.selectedPackId = id;
       const p = getPackById(id);
       ctx.customShopName = p.defaultNames[0];
+      bgm.setScene(p.sceneType);
       render();
     });
   });
@@ -836,6 +1039,24 @@ function bindEvents(): void {
 
   document.getElementById('btn-start')?.addEventListener('click', () => startNewGame());
 
+  // Hextech Augment 3-pick bindings
+  appEl.querySelectorAll<HTMLButtonElement>('[data-aug-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.augPick;
+      if (id) handleSelectAugment(id);
+    });
+  });
+  document.getElementById('btn-reroll-aug')?.addEventListener('click', () => handleRerollAugment());
+  appEl.querySelectorAll<HTMLButtonElement>('[data-aug-info]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = btn.dataset.augInfo ? getAugmentById(btn.dataset.augInfo) : undefined;
+      if (a) {
+        sfx.playClick();
+        showToast(`${a.icon} ${a.name}：${a.desc}`);
+      }
+    });
+  });
+
   // Playing screen bindings
   document.getElementById('btn-left')?.addEventListener('click', () => handleChoice('left'));
   document.getElementById('btn-right')?.addEventListener('click', () => handleChoice('right'));
@@ -854,9 +1075,13 @@ function bindEvents(): void {
   document.getElementById('btn-copy')?.addEventListener('click', () => {
     if (!ctx.state) return;
     const summary = buildRunSummary(ctx.state, currentPack());
+    const augLine =
+      summary.augments.length > 0
+        ? `\n海克斯构筑：${summary.augments.map((a) => `${a.icon}${a.name}`).join(' + ')}`
+        : '';
     void copyTextSafe(
-      summary.shareText,
-      '战绩与挑战口令已复制，去评论区踢馆吧！',
+      `${summary.shareText}${augLine}`,
+      '战绩、海克斯构筑与口令已复制，去评论区踢馆吧！',
       `挑战口令 #${summary.seedCode}，可长按小票直接保存`
     );
   });
@@ -981,6 +1206,11 @@ function render(): void {
   bindEvents();
 }
 
+// Auto-pause BGM when user switches tabs or locks screen
+document.addEventListener('visibilitychange', () => {
+  bgm.setPaused(document.hidden);
+});
+
 // Desktop keyboard controls
 window.addEventListener('keydown', (e) => {
   if (ctx.sponsorDrawerOpen) return;
@@ -995,6 +1225,8 @@ window.addEventListener('keydown', (e) => {
       }
       return;
     }
+    if (ctx.state && getPendingAugmentOffer(ctx.state)) return;
+
     if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
       e.preventDefault();
       handleChoice('left');
