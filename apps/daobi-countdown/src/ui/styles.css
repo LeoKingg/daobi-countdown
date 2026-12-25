@@ -2584,3 +2584,93 @@ body {
   color: #15803d;
   border-color: #15803d;
 }
+
+
+/* ==================== v4.2 赌狗狂热 Fever & 梭哈×3 & 4维直白提示 ==================== */
+.v4-top-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.streak-pill {
+  background: #fef3c7;
+  color: #b45309;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.streak-pill.fever {
+  background: linear-gradient(135deg, #ef4444, #f59e0b);
+  color: #fff;
+  animation: pulseBadge 0.55s infinite alternate;
+}
+
+.v4-stat-sub {
+  margin-top: 3px;
+  font-size: 9.8px;
+  font-weight: 900;
+  color: var(--ink-soft);
+  text-align: center;
+  white-space: nowrap;
+  line-height: 1.1;
+}
+
+.v4-stat.danger .v4-stat-sub {
+  color: #dc2626;
+}
+
+.v4-stat.glow .v4-stat-sub {
+  color: #b45309;
+}
+
+.v4-skill-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.v4-allin-btn {
+  height: 38px;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 2.5px 2.5px 0 var(--ink);
+  transition: transform 0.1s ease;
+}
+
+.v4-allin-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+.v4-allin-btn.armed {
+  background: linear-gradient(135deg, #dc2626, #f59e0b);
+  color: #fff;
+  animation: ragePulse 0.45s infinite alternate;
+}
+
+.v4-allin-btn.empty {
+  background: #e7e5e4;
+  color: #78716c;
+  box-shadow: none;
+  cursor: default;
+}
+
+.v4-choice-btn.allin-armed {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2.5px #fde047, 4px 4px 0 #dc2626;
+  animation: ragePulse 0.5s infinite alternate;
+}
+
+.phone-shell.fever-shell {
+  box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.72);
+}

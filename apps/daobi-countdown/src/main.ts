@@ -28,6 +28,7 @@ import {
   scaleEffectDelta,
   selectAugment,
   STAT_KEYS,
+  toggleAllIn,
 } from './core/engine';
 import {
   loadActiveRun,
@@ -171,6 +172,12 @@ function triggerPop(text: string, tone: PopFeedback['tone']): void {
 function buildPopFromResolution(state: GameState): { text: string; tone: PopFeedback['tone'] } | null {
   const res = state.lastResolution;
   if (!res) return null;
+  if (res.augmentTriggers?.some((t) => t.includes('梭哈大捷'))) {
+    return { text: '💰 梭哈×3 赢麻!', tone: 'crit' };
+  }
+  if (res.augmentTriggers?.some((t) => t.includes('梭哈爆雷'))) {
+    return { text: '💀 梭哈爆雷!', tone: 'neg' };
+  }
   if (res.overdriveEvents && res.overdriveEvents.length > 0) {
     const first = res.overdriveEvents[0];
     if (first === 'rep_boom') return { text: '🔥 爆单 +1.5万!', tone: 'crit' };
@@ -182,8 +189,11 @@ function buildPopFromResolution(state: GameState): { text: string; tone: PopFeed
       ? { text: '💥 上热搜啦!', tone: 'flip' }
       : { text: '😵 砸坏赔钱!', tone: 'neg' };
   }
-  if (res.rollKind === 'crit') return { text: '💥 暴击翻倍!', tone: 'crit' };
-  if (res.rollKind === 'backfire') return { text: '😵 亏钱啦!', tone: 'neg' };
+  if (res.rollKind === 'crit') {
+    const c = res.deltas.cash ?? 0;
+    return { text: c > 0 ? `💥 暴击 +¥${c}k!` : '💥 暴击翻倍!', tone: 'crit' };
+  }
+  if (res.rollKind === 'backfire') return { text: '💀 翻车亏钱!', tone: 'neg' };
   const cash = res.deltas.cash ?? 0;
   if (cash >= 6) return { text: `+¥${cash}k!`, tone: 'pos' };
   if (cash <= -6) return { text: `-¥${Math.abs(cash)}k!`, tone: 'neg' };
@@ -234,10 +244,24 @@ function syncBgmMood(): void {
     bgm.setIntensity('augment');
     return;
   }
+  // 1. 按下「🎲 梭哈×3」准备赌命 -> 154+ BPM 轮盘心跳狂飙！
+  if (ctx.state.allInArmed) {
+    bgm.setIntensity('allin');
+    return;
+  }
   const ev = getEventById(pack, ctx.state.currentEventId);
   const s = ctx.state.stats;
   const anyDanger =
     Boolean(ev?.boss) || s.cash <= 20 || s.rep <= 20 || s.hygiene <= 20 || s.sanity <= 20;
+  // 2. 3连胜 / 资金≥75冲上市 / 赌狗狂欢外挂 -> 144+ BPM 赌狗狂热 Fever Time！
+  const isFever =
+    ctx.state.streak >= 3 ||
+    s.cash >= 75 ||
+    ctx.state.augments.includes('hex_gambler');
+  if (isFever) {
+    bgm.setIntensity('fever');
+    return;
+  }
   bgm.setIntensity(anyDanger ? 'tense' : 'normal');
 }
 
@@ -331,11 +355,17 @@ function handleChoice(side: 'left' | 'right'): void {
 
   const rk = next.lastResolution?.rollKind;
   const cashDelta = ctx.lastDeltas.cash ?? 0;
-  if (rk === 'crit') {
+  const isAllInWin = Boolean(next.lastResolution?.augmentTriggers?.some((t) => t.includes('梭哈大捷')));
+  if (isAllInWin) {
+    sfx.playJackpot();
+    triggerShake();
+  } else if (rk === 'crit') {
     sfx.playCrit();
   } else if (rk === 'backfire') {
     sfx.playDanger();
     triggerShake();
+  } else if (next.streak >= 2 && next.streak > ctx.state.streak - 1 && cashDelta > 0) {
+    sfx.playStreakUp(next.streak);
   } else if (cashDelta >= 8) {
     sfx.playCash();
   } else if (cashDelta <= -8 || (ctx.lastDeltas.hygiene ?? 0) <= -8) {
@@ -370,6 +400,26 @@ function handleChoice(side: 'left' | 'right'): void {
     triggerShake();
   }
   checkAndNotifyAchievements(next, pack);
+  syncBgmMood();
+  render();
+}
+
+function handleToggleAllIn(): void {
+  if (!ctx.state || ctx.showingEndingModal || ctx.state.endingKey) return;
+  if (getPendingAugmentOffer(ctx.state)) return;
+  if (ctx.state.allInLeft <= 0) {
+    showToast('本局梭哈次数已用完！');
+    return;
+  }
+  ctx.state = toggleAllIn(ctx.state);
+  saveActiveRun(ctx.state);
+  if (ctx.state.allInArmed) {
+    sfx.playAllInArm();
+    showToast('🎲 梭哈已上膛！点左右选项 56% 直接 ×3！');
+  } else {
+    sfx.playClick();
+    showToast('已取消梭哈');
+  }
   syncBgmMood();
   render();
 }
@@ -558,8 +608,15 @@ function renderTopHeader(showRunMeta: boolean): string {
     <header class="top-bar v4-topbar">
       ${
         showRunMeta && s
-          ? `<div class="day-pill ${isBoss ? 'boss' : ''}">
-               ${isBoss ? '🚨 交租!' : `第 ${s.day}/${pack.targetDays} 天`}
+          ? `<div class="v4-top-left">
+               <div class="day-pill ${isBoss ? 'boss' : ''}">
+                 ${isBoss ? '🚨 交租!' : `第 ${s.day}/${pack.targetDays} 天`}
+               </div>
+               ${
+                 s.streak >= 2
+                   ? `<div class="streak-pill ${s.streak >= 3 ? 'fever' : ''}">🔥${s.streak}连</div>`
+                   : ''
+               }
              </div>`
           : `<span id="secret-brand-trigger" style="width:1px;height:1px;opacity:0;"></span>`
       }
@@ -647,16 +704,36 @@ function renderPlayingScreen(): string {
   const ev = getEventById(pack, s.currentEventId);
   const triggeredNames = s.lastResolution?.augmentTriggers?.join(' ') ?? '';
 
-  // 1. 纯图标血条（0 小字）
+  // 1. 4 维血条（名称 + 0死/满奖直白提示，一眼看懂！）
   const statsHtml = STAT_KEYS.map((k) => {
     const val = s.stats[k];
     const lowDanger = val <= 20;
-    const highGlow = val >= 84;
+    const highGlow = val >= 80;
     const d = ctx.lastDeltas[k];
     const deltaHtml =
       typeof d === 'number' && d !== 0
         ? `<span class="v4-stat-delta ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '+' : ''}${d}</span>`
         : '';
+
+    let subHint =
+      k === 'cash'
+        ? '满100赢'
+        : k === 'rep'
+          ? '满+1.5万'
+          : k === 'hygiene'
+            ? '满+1万'
+            : '满+8千';
+    if (lowDanger) subHint = '⚠要倒闭!';
+    else if (highGlow) {
+      subHint =
+        k === 'cash'
+          ? '🏆快上市!'
+          : k === 'rep'
+            ? '🔥快爆单!'
+            : k === 'hygiene'
+              ? '✨快拿奖!'
+              : '😎快悟道!';
+    }
 
     return `
       <button type="button" class="v4-stat ${lowDanger ? 'danger' : ''} ${highGlow ? 'glow' : ''}" data-stat-box="${k}" data-stat-tip="${k}">
@@ -669,6 +746,7 @@ function renderPlayingScreen(): string {
         <div class="v4-bar-bg">
           <div class="v4-bar-fill" style="width:${val}%;background:${STAT_COLOR[k]}"></div>
         </div>
+        <div class="v4-stat-sub">${subHint}</div>
       </button>
     `;
   }).join('');
@@ -716,7 +794,7 @@ function renderPlayingScreen(): string {
     `
     : '';
 
-  // 3. 底部黄金区：2 个超大漫画按钮 + 细长怒气条
+  // 3. 底部黄金区：2 个超大漫画按钮 + 赌狗双技能条（🎲 梭哈×3 + 💢 怒气掀桌）
   const flipReady = canTableFlip(s);
   const ragePct = Math.min(100, Math.round((s.rage / s.rageMax) * 100));
 
@@ -724,20 +802,25 @@ function renderPlayingScreen(): string {
     ? `
       <footer class="v4-bottom">
         <div class="v4-choices">
-          <button class="v4-choice-btn left-btn" id="btn-left">
-            ${leftRisky ? `<span class="v4-risk-dot">🎲</span>` : ''}
+          <button class="v4-choice-btn left-btn ${s.allInArmed ? 'allin-armed' : ''}" id="btn-left">
+            ${leftRisky ? `<span class="v4-risk-dot">${s.allInArmed ? '🎲×3' : '🎲'}</span>` : ''}
             <span>${escapeHtml(ev.left.label)}</span>
           </button>
-          <button class="v4-choice-btn right-btn" id="btn-right">
-            ${rightRisky ? `<span class="v4-risk-dot">🎲</span>` : ''}
+          <button class="v4-choice-btn right-btn ${s.allInArmed ? 'allin-armed' : ''}" id="btn-right">
+            ${rightRisky ? `<span class="v4-risk-dot">${s.allInArmed ? '🎲×3' : '🎲'}</span>` : ''}
             <span>${escapeHtml(ev.right.label)}</span>
           </button>
         </div>
 
-        <button class="v4-rage-btn ${flipReady ? 'ready' : ''}" id="btn-flip" aria-label="怒气掀桌">
-          <span class="v4-rage-fill" style="width:${ragePct}%"></span>
-          <span class="v4-rage-label">${flipReady ? '💥 掀桌！' : `💢 ${s.rage}/${s.rageMax}`}</span>
-        </button>
+        <div class="v4-skill-row">
+          <button class="v4-allin-btn ${s.allInArmed ? 'armed' : ''} ${s.allInLeft <= 0 ? 'empty' : ''}" id="btn-allin" ${s.allInLeft <= 0 ? 'disabled' : ''}>
+            ${s.allInArmed ? '🔥 已梭哈×3！' : `🎲 梭哈×3 (${s.allInLeft})`}
+          </button>
+          <button class="v4-rage-btn ${flipReady ? 'ready' : ''}" id="btn-flip" aria-label="怒气掀桌">
+            <span class="v4-rage-fill" style="width:${ragePct}%"></span>
+            <span class="v4-rage-label">${flipReady ? '💥 掀桌！' : `💢 怒气 ${s.rage}/${s.rageMax}`}</span>
+          </button>
+        </div>
       </footer>
     `
     : '';
@@ -1273,6 +1356,7 @@ function bindEvents(): void {
 
   document.getElementById('btn-left')?.addEventListener('click', () => handleChoice('left'));
   document.getElementById('btn-right')?.addEventListener('click', () => handleChoice('right'));
+  document.getElementById('btn-allin')?.addEventListener('click', () => handleToggleAllIn());
   document.getElementById('btn-flip')?.addEventListener('click', () => handleTableFlip());
   document.getElementById('btn-revive')?.addEventListener('click', () => handleRevive());
   document.getElementById('btn-print-receipt')?.addEventListener('click', () => {
@@ -1399,8 +1483,12 @@ function render(): void {
   else if (ctx.screen === 'playing') inner = renderPlayingScreen();
   else inner = renderEndingScreen();
 
+  const isFeverShell =
+    ctx.screen === 'playing' &&
+    Boolean(ctx.state && (ctx.state.allInArmed || ctx.state.streak >= 3));
+
   appEl.innerHTML = `
-    <div class="phone-shell ${ctx.shakeActive ? 'shake' : ''}">
+    <div class="phone-shell ${ctx.shakeActive ? 'shake' : ''} ${isFeverShell ? 'fever-shell' : ''}">
       ${inner}
       ${renderSettingsDrawer()}
       ${renderAchievementsDrawer()}

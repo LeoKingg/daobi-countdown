@@ -176,6 +176,9 @@ export interface GameState {
   flipCooldownUntilDay: number;
   rage: number;
   rageMax: number;
+  streak: number;
+  allInLeft: number;
+  allInArmed: boolean;
   revivesLeft: number;
   revivedOnce: boolean;
   augments: string[];

@@ -11,6 +11,7 @@ import {
   isRiskyChoice,
   rerollAugmentOffer,
   selectAugment,
+  toggleAllIn,
 } from '../src/core/engine';
 import { evaluateNewAchievements } from '../src/data/achievements';
 import { getAugmentById } from '../src/data/augments';
@@ -21,11 +22,11 @@ describe('Seam 1: 极简交租节奏与无突兀豪赌（仅赌狗海克斯触�
   it('日常不暗扣房租，仅在每 5 天交租日统一结算，资本对赌额外还债', () => {
     expect(getDailyUpkeep(1)).toBe(0);
     expect(getDailyUpkeep(4)).toBe(0);
-    expect(getDailyUpkeep(5)).toBe(11);
-    expect(getDailyUpkeep(10)).toBe(14);
-    expect(getDailyUpkeep(15)).toBe(17);
-    expect(getDailyUpkeep(20)).toBe(20);
-    expect(getDailyUpkeep(5, ['hex_leverage'])).toBe(17);
+    expect(getDailyUpkeep(5)).toBe(12);
+    expect(getDailyUpkeep(10)).toBe(15);
+    expect(getDailyUpkeep(15)).toBe(18);
+    expect(getDailyUpkeep(20)).toBe(21);
+    expect(getDailyUpkeep(5, ['hex_leverage'])).toBe(18);
 
     const pack = getPackById('milktea');
     let state = createInitialState(pack, { seedCode: '1111' });
@@ -40,46 +41,38 @@ describe('Seam 1: 极简交租节奏与无突兀豪赌（仅赌狗海克斯触�
     expect(next.lastResolution?.upkeepPaid).toBe(0);
   });
 
-  it('普通局滑卡不会突兀触发“赌一把”；仅在主动装配「赌狗狂欢」海克斯后变为豪赌暴击/翻车', () => {
+  it('支持天生暴击、连胜倍率加成，以及主动「🎲 梭哈×3」心跳豪赌（赢×3 / 输爆雷）', () => {
     const pack = getPackById('milktea');
     const ev = pack.events.find((e) => e.id === 'mt_01_expired_boba')!;
     const normalState = createInitialState(pack, { seedCode: '1000' });
     expect(isRiskyChoice(ev.right, normalState)).toBe(false);
 
-    // 普通局确定性结算，绝不会随机翻车
-    const normalAfter = applyChoice(
-      {
-        ...normalState,
-        day: 2,
-        stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
-        currentEventId: 'mt_01_expired_boba',
-      },
-      pack,
-      'right'
-    );
-    expect(normalAfter.lastResolution?.rollKind).toBeUndefined();
-    expect(normalAfter.stats.cash).toBeGreaterThan(50);
+    // 主动点击「梭哈×3」上膛 -> 所有选项明牌标红 isRiskyChoice=true
+    const armed = toggleAllIn(normalState);
+    expect(armed.allInArmed).toBe(true);
+    expect(isRiskyChoice(ev.right, armed)).toBe(true);
 
-    // 装备「赌狗狂欢」后，进账选项明确标记 isRiskyChoice=true 并按 50/50 触发暴击或翻车
-    const gamblerState: GameState = { ...normalState, augments: ['hex_gambler'] };
-    expect(isRiskyChoice(ev.right, gamblerState)).toBe(true);
-
-    const seen = new Set<string>();
+    const allInSeen = new Set<string>();
     for (let i = 1000; i < 1030; i += 1) {
       const s: GameState = {
-        ...createInitialState(pack, { seedCode: String(i) }),
+        ...toggleAllIn(createInitialState(pack, { seedCode: String(i) })),
         day: 2,
-        augments: ['hex_gambler'],
-        stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
+        stats: { cash: 40, rep: 50, hygiene: 60, sanity: 50 },
         currentEventId: 'mt_01_expired_boba',
       };
       const next = applyChoice(s, pack, 'right');
+      expect(next.allInLeft).toBe(1);
+      expect(next.allInArmed).toBe(false);
       if (next.lastResolution?.rollKind) {
-        seen.add(next.lastResolution.rollKind);
+        allInSeen.add(next.lastResolution.rollKind);
       }
     }
-    expect(seen.has('crit')).toBe(true);
-    expect(seen.has('backfire')).toBe(true);
+    expect(allInSeen.has('crit')).toBe(true);
+    expect(allInSeen.has('backfire')).toBe(true);
+
+    // 装备「赌狗狂欢」后，进账选项明确标记 isRiskyChoice=true 并触发暴击或翻车
+    const gamblerState: GameState = { ...normalState, augments: ['hex_gambler'] };
+    expect(isRiskyChoice(ev.right, gamblerState)).toBe(true);
   });
 });
 

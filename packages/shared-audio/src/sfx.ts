@@ -160,6 +160,27 @@ class SoundEngine {
     this.tone(1046.5, 0.1, 'triangle', 0.15, 0.06);
     this.tone(1567.98, 0.22, 'sine', 0.15, 0.12);
   }
+
+  public playAllInArm(): void {
+    // 老虎机拉杆咔嚓 + 上扬蓄力音
+    this.noiseBurst(0.05, 0.12, 0, 1400);
+    this.tone(440, 0.12, 'sawtooth', 0.11, 0.02, 880);
+  }
+
+  public playJackpot(): void {
+    // 老虎机爆大奖连串金币音阶
+    const notes = [659.25, 783.99, 987.77, 1318.51, 1567.98, 2093.0];
+    notes.forEach((n, i) => {
+      this.tone(n, 0.16, 'triangle', 0.15, i * 0.055);
+    });
+  }
+
+  public playStreakUp(streak: number): void {
+    // 连胜音阶递增（Do-Re-Mi-Fa-Sol-La-Si！）
+    const scale = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5];
+    const freq = scale[Math.min(scale.length - 1, Math.max(0, streak - 1))];
+    this.tone(freq, 0.12, 'triangle', 0.13, 0);
+  }
 }
 
 export const sfx = new SoundEngine();

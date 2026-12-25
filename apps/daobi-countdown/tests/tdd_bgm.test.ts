@@ -99,7 +99,19 @@ describe('Seam 4: 动态变奏 Web Audio BGM 引擎', () => {
 
     // Switching to tense (Boss Day / low stat) increases BPM
     bgm.setIntensity('tense');
-    expect(bgm.getCurrentBpm()).toBeGreaterThan(normalBpm);
+    const tenseBpm = bgm.getCurrentBpm();
+    expect(tenseBpm).toBeGreaterThan(normalBpm);
+
+    // Switching to gambler fever (3-streak / IPO sprint) boosts BPM & brightness further!
+    bgm.setIntensity('fever');
+    const feverBpm = bgm.getCurrentBpm();
+    expect(feverBpm).toBeGreaterThan(tenseBpm);
+    expect(fake.getFilterFreq()).toBeGreaterThan(4500);
+
+    // Arming All-In (🎲 梭哈×3) surges into maximum roulette-heartbeat BPM!
+    bgm.setIntensity('allin');
+    expect(bgm.getCurrentBpm()).toBeGreaterThan(feverBpm);
+    expect(fake.getFilterFreq()).toBeGreaterThan(5800);
 
     // Switching to augment (Hextech 3-pick) engages lowpass dreamy filter
     bgm.setIntensity('augment');

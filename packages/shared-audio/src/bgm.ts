@@ -1,5 +1,5 @@
 export type BgmScene = 'milktea' | 'bbq';
-export type BgmIntensity = 'normal' | 'tense' | 'augment';
+export type BgmIntensity = 'normal' | 'tense' | 'augment' | 'fever' | 'allin';
 
 export interface AudioParamLike {
   value: number;
@@ -120,6 +120,8 @@ export class BgmEngine {
 
   public getCurrentBpm(): number {
     const base = this.scene === 'bbq' ? 118 : 110;
+    if (this.intensity === 'allin') return base + 44;
+    if (this.intensity === 'fever') return base + 34;
     if (this.intensity === 'tense') return base + 18;
     if (this.intensity === 'augment') return base - 8;
     return base;
@@ -147,7 +149,15 @@ export class BgmEngine {
     if (!this.ctx || !this.filter || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const cutoff =
-      this.intensity === 'augment' ? 680 : this.intensity === 'tense' ? 4200 : 3200;
+      this.intensity === 'augment'
+        ? 680
+        : this.intensity === 'allin'
+          ? 6400
+          : this.intensity === 'fever'
+            ? 5600
+            : this.intensity === 'tense'
+              ? 4200
+              : 3200;
     this.filter.frequency.setTargetAtTime(cutoff, now, 0.08);
     this.filter.frequency.value = cutoff;
 
@@ -255,43 +265,89 @@ export class BgmEngine {
     osc.stop(now + 0.14);
   }
 
+  private playHiHat(accent: boolean): void {
+    if (!this.ctx || !this.filter || this.muted || this.paused) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(accent ? 5400 : 3800, now);
+    g.gain.setValueAtTime(accent ? 0.045 : 0.025, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    osc.connect(g);
+    g.connect(this.filter);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  }
+
   private tick(): void {
     if (!this.playing || this.muted || this.paused || !this.ctx) return;
     const step = this.stepIndex % 32;
     const bar = Math.floor(step / 8);
     const beatInBar = step % 8;
     const isBbq = this.scene === 'bbq';
+    const isFever = this.intensity === 'fever';
+    const isAllIn = this.intensity === 'allin';
+
+    // 赌狗狂热/梭哈模式直接升调（+2 / +3 半音），瞬间拉高肾上腺素！
+    const transpose = isAllIn ? 3 : isFever ? 2 : 0;
 
     const chords = isBbq ? BBQ_CHORDS : MILKTEA_CHORDS;
     const bassLine = isBbq ? BBQ_BASS : MILKTEA_BASS;
     const leadLine = isBbq ? BBQ_LEAD : MILKTEA_LEAD;
 
-    // 1. Soft kick pulse on strong beats (more energetic in tense mode)
-    if (beatInBar === 0 || beatInBar === 4 || (this.intensity === 'tense' && beatInBar === 6)) {
+    // 1. 底鼓律动：常规轻松摇摆，狂热/梭哈四拍轰炸！
+    const kickHit =
+      isAllIn
+        ? beatInBar % 2 === 0 || beatInBar === 7
+        : isFever
+          ? beatInBar % 2 === 0
+          : beatInBar === 0 || beatInBar === 4 || (this.intensity === 'tense' && beatInBar === 6);
+    if (kickHit) {
       this.playKick();
+    }
+
+    // 1.5 赌狗切分高频嗨帽（轮盘紧迫感）
+    if (isFever || isAllIn) {
+      this.playHiHat(beatInBar % 2 === 1);
     }
 
     // 2. Warm Rhodes / Funk chord stabs
     const chordSteps = isBbq ? [0, 3, 5] : [0, 3, 6];
+    const chord = chords[bar % chords.length];
     if (chordSteps.includes(beatInBar)) {
-      const chord = chords[bar % chords.length];
       for (const note of chord) {
-        this.playVoice(note, 0.32, 'triangle', 0.06);
+        this.playVoice(note + transpose, 0.28, 'triangle', isFever || isAllIn ? 0.075 : 0.06);
       }
     }
 
-    // 3. Bouncy bassline on half-steps
-    if (step % 2 === 0 || this.intensity === 'tense') {
+    // 3. Bouncy bassline (切分弹跳贝斯)
+    if (step % 2 === 0 || this.intensity === 'tense' || isFever || isAllIn) {
       const bassNote = bassLine[Math.floor(step / 2) % bassLine.length];
       if (bassNote > 0) {
-        this.playVoice(bassNote, 0.24, isBbq ? 'triangle' : 'sine', 0.18);
+        const octShift = isAllIn && step % 2 === 1 ? 12 : 0;
+        this.playVoice(
+          bassNote + transpose + octShift,
+          0.2,
+          isFever || isAllIn ? 'sawtooth' : isBbq ? 'triangle' : 'sine',
+          isFever || isAllIn ? 0.14 : 0.18
+        );
       }
     }
 
-    // 4. Playful street-shop melody pluck
+    // 4. Playful street-shop melody pluck + 老虎机轮盘高八度跳音琶音
     const leadNote = leadLine[step];
     if (leadNote > 0 && this.intensity !== 'augment') {
-      this.playVoice(leadNote, 0.2, 'sine', 0.085);
+      this.playVoice(
+        leadNote + transpose,
+        0.18,
+        isFever || isAllIn ? 'triangle' : 'sine',
+        isFever || isAllIn ? 0.11 : 0.085
+      );
+    }
+    if ((isFever || isAllIn) && step % 2 === 1) {
+      const arpNote = chord[step % chord.length] + 12 + transpose;
+      this.playVoice(arpNote, 0.11, 'square', isAllIn ? 0.055 : 0.04);
     }
 
     this.stepIndex = (this.stepIndex + 1) % 32;

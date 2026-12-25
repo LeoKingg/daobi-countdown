@@ -208,10 +208,21 @@ export function cashStatToYuan(cashStat: number): number {
 }
 
 /**
- * 仅在玩家主动装备了「🎲赌狗狂欢」海克斯时，赚钱选项才会变成明牌豪赌！
- * 普通滑卡不再突兀冒出“赌一把”打断节奏。
+ * 玩家主动按下「🎲 梭哈×3」准备赌命，BGM 立刻切换至 154+ BPM 轮盘心跳节奏！
+ */
+export function toggleAllIn(state: GameState): GameState {
+  if (state.endingKey || state.allInLeft <= 0) return state;
+  return {
+    ...state,
+    allInArmed: !state.allInArmed,
+  };
+}
+
+/**
+ * 明牌赌狗标识：梭哈已上膛，或主动装备了「🎲赌狗狂欢」海克斯
  */
 export function isRiskyChoice(choice: Choice, state: GameState): boolean {
+  if (state.allInArmed) return true;
   const rawCash = choice.effects.cash ?? 0;
   return state.augments.includes('hex_gambler') && rawCash > 0;
 }
@@ -276,6 +287,9 @@ export function createInitialState(
     flipCooldownUntilDay: 0,
     rage: 1, // 开局自带 1/3 怒气，让玩家一眼看懂再攒 2 格就能掀桌！
     rageMax: 3,
+    streak: 0,
+    allInLeft: 2, // 每局自带 2 次「🎲 梭哈×3」心跳豪赌！
+    allInArmed: false,
     revivesLeft: 1,
     revivedOnce: false,
     augments: [],
@@ -415,7 +429,7 @@ export function drawNextEvent(state: GameState, pack: ShopPack): GameState {
  */
 export function getDailyUpkeep(day: number, augments: string[] = []): number {
   if (day > 0 && day % 5 === 0) {
-    const baseRent = day >= 20 ? 20 : day >= 15 ? 17 : day >= 10 ? 14 : 11;
+    const baseRent = day >= 20 ? 21 : day >= 15 ? 18 : day >= 10 ? 15 : 12;
     const debt = augments.includes('hex_leverage') ? 6 : 0;
     return baseRent + debt;
   }
@@ -426,13 +440,13 @@ export function scaleEffectDelta(key: StatKey, rawDelta: number): number {
   const factor =
     rawDelta < 0
       ? key === 'sanity'
-        ? 0.92
+        ? 0.95
         : key === 'cash'
           ? 1.15
           : 1.25
       : key === 'cash'
-        ? 0.48
-        : 0.6;
+        ? 0.42
+        : 0.62;
   const scaled = Math.round(rawDelta * factor);
   if (scaled === 0) {
     return rawDelta > 0 ? 2 : -2;
@@ -538,9 +552,37 @@ export function applyChoice(
   let rollKind: 'crit' | 'backfire' | 'normal' | undefined;
   let resultText = choice.resultText;
 
-  // 1. 赌狗狂欢外挂触发（仅当玩家主动选了「🎲赌狗狂欢」流派，不再突兀暗算普通玩家！）
+  // 1. 赌狗核心爽感引擎：梭哈×3 / 赌狗狂欢 / 天生暴击！
   const rawCash = effectiveEffects.cash ?? 0;
-  if (hasAug('hex_gambler') && rawCash > 0) {
+  let allInLeft = state.allInLeft;
+  const didAllIn = state.allInArmed && state.allInLeft > 0;
+
+  if (didAllIn) {
+    allInLeft -= 1;
+    const aRoll = nextRandom(rngState);
+    rngState = aRoll.nextState;
+    const winProb = hasAug('hex_lucky_dice') ? 0.72 : 0.56;
+    if (aRoll.value < winProb) {
+      rollKind = 'crit';
+      for (const k of STAT_KEYS) {
+        const v = effectiveEffects[k];
+        if (typeof v === 'number' && v > 0) {
+          effectiveEffects[k] = Math.round(v * 3);
+        }
+      }
+      if ((effectiveEffects.cash ?? 0) <= 0) {
+        effectiveEffects.cash = 18;
+      }
+      augmentTriggers.push('🎲梭哈大捷×3');
+      resultText = `💰 梭哈赢麻了！收益直接 ×3！`;
+    } else {
+      rollKind = 'backfire';
+      effectiveEffects.cash = -14;
+      effectiveEffects.sanity = (effectiveEffects.sanity ?? 0) - 8;
+      augmentTriggers.push('💀梭哈爆雷');
+      resultText = `💀 梭哈爆雷！亏麻了！`;
+    }
+  } else if (hasAug('hex_gambler') && rawCash > 0) {
     const gRoll = nextRandom(rngState);
     rngState = gRoll.nextState;
     const winThreshold = hasAug('hex_lucky_dice') ? 0.7 : 0.5;
@@ -555,6 +597,23 @@ export function applyChoice(
       augmentTriggers.push('🎲赌狗翻车');
       resultText = `💀 赌狗翻车倒扣！${resultText}`;
     }
+  } else if (rawCash > 0) {
+    // 大赢大亏赌狗过山车：24% 天生暴击×1.75；高利贪钱 26% 意外翻车爆雷！
+    const cRoll = nextRandom(rngState);
+    rngState = cRoll.nextState;
+    const critChance = hasAug('hex_lucky_dice') ? 0.38 : 0.24;
+    const backfireChance = rawCash >= 10 ? (hasAug('hex_lucky_dice') ? 0.08 : 0.26) : 0;
+    if (cRoll.value < critChance) {
+      rollKind = 'crit';
+      effectiveEffects.cash = Math.round(rawCash * 1.75);
+      augmentTriggers.push('💥暴击×1.75');
+    } else if (backfireChance > 0 && cRoll.value < critChance + backfireChance) {
+      rollKind = 'backfire';
+      effectiveEffects.cash = -Math.max(8, Math.round(rawCash * 0.75));
+      effectiveEffects.sanity = (effectiveEffects.sanity ?? 0) - 5;
+      augmentTriggers.push('💀翻车倒贴');
+      resultText = `💀 贪心翻车倒贴一笔！`;
+    }
   }
 
   // 基础卡牌结算
@@ -565,6 +624,23 @@ export function applyChoice(
   const cardRepDelta = cardDeltas.rep ?? 0;
   const cardHygDelta = cardDeltas.hygiene ?? 0;
   const cardSanDelta = cardDeltas.sanity ?? 0;
+
+  // 🔥 连胜倍率：不翻车且有正收益就攒连胜，2连起每连 +12% 进账，3连触发赌狗狂热 BGM！
+  const nextStreak =
+    rollKind === 'backfire'
+      ? 0
+      : cardCashDelta > 0 || cardRepDelta > 0 || rollKind === 'crit'
+        ? state.streak + 1
+        : state.streak;
+
+  if (nextStreak >= 3 && cardCashDelta > 0) {
+    const streakBonus = Math.max(
+      1,
+      Math.round(cardCashDelta * Math.min(nextStreak - 2, 4) * 0.1)
+    );
+    nextStats.cash = clampStat(nextStats.cash + streakBonus);
+    augmentTriggers.push(`🔥${nextStreak}连胜+¥${streakBonus}k`);
+  }
 
   // 2. 真·海克斯套娃引擎（互相联动，记录累计掉口碑以触发黑红印钞！）
   let totalRepLost = cardRepDelta < 0 ? Math.abs(cardRepDelta) : 0;
@@ -744,6 +820,9 @@ export function applyChoice(
     stats: finalStats,
     peakCash,
     rage: nextRage,
+    streak: nextStreak,
+    allInLeft,
+    allInArmed: false,
     chainQueue,
     headlines,
     timelineLog,

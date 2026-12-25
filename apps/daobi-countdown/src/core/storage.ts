@@ -37,6 +37,9 @@ export function loadActiveRun(): GameState | null {
       ...parsed,
       rage: typeof parsed.rage === 'number' ? parsed.rage : 1,
       rageMax: typeof parsed.rageMax === 'number' ? parsed.rageMax : 3,
+      streak: typeof parsed.streak === 'number' ? parsed.streak : 0,
+      allInLeft: typeof parsed.allInLeft === 'number' ? parsed.allInLeft : 2,
+      allInArmed: Boolean(parsed.allInArmed),
     };
   } catch {
     return null;
