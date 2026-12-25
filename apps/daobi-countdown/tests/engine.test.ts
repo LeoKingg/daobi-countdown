@@ -151,51 +151,54 @@ describe('核心状态机：Boss日、连锁、掀桌、复活与盈利评级', 
     expect(state.currentEventId).toBe('mt_chain_spoiled');
   });
 
-  it('掀桌 Joker 房东涨租写入流水明细，且持有狂暴掀桌王时稳赚进账', () => {
+  it('掀桌 Joker 房东涨租写入流水明细，且持有掀桌战神时稳赚进账', () => {
     const pack = getPackById('milktea');
     let state = createInitialState(pack, { seedCode: '7777' });
     state = {
       ...state,
       pendingAugmentOffer: null,
       augments: ['hex_flip_king'],
+      rage: 2,
+      rageMax: 2,
       currentEventId: 'mt_boss_rent',
       stats: { cash: 50, rep: 50, hygiene: 60, sanity: 50 },
     };
 
     state = applyTableFlip(state, pack);
-    expect(state.flipsLeft).toBe(0);
+    expect(state.rage).toBe(0);
     expect(state.stats.cash).toBeGreaterThan(50);
     expect(state.timelineLog.length).toBeGreaterThan(0);
-    expect(grantRefillFlip(state).flipsLeft).toBe(1);
+    expect(grantRefillFlip(state).rage).toBe(2);
   });
 
-  it('硬核控衡结局、专属复活文案与盈利不喊“小亏”校验', () => {
+  it('极简结局规则、专属复活文案与盈利不喊“小亏”校验', () => {
     const pack = getPackById('bbq');
     const base = createInitialState(pack, { seedCode: '9001' });
 
+    // v3.0 极简规则：口碑/卫生/心态满 100 均不倒闭，只有归零才倒闭！
     expect(evaluateEnding({ ...base, stats: { ...base.stats, hygiene: 100 } }, pack)).toBeNull();
-    expect(evaluateEnding({ ...base, stats: { ...base.stats, rep: 100 } }, pack)).toBe('rep_max');
-    expect(evaluateEnding({ ...base, stats: { ...base.stats, sanity: 100 } }, pack)).toBe('sanity_max');
+    expect(evaluateEnding({ ...base, stats: { ...base.stats, rep: 100 } }, pack)).toBeNull();
+    expect(evaluateEnding({ ...base, stats: { ...base.stats, sanity: 100 } }, pack)).toBeNull();
+    expect(evaluateEnding({ ...base, stats: { ...base.stats, rep: 0 } }, pack)).toBe('rep_zero');
+    expect(evaluateEnding({ ...base, stats: { ...base.stats, cash: 100 } }, pack)).toBe('cash_max');
 
-    // Rep 100 failure with ¥47,000 net profit (> ¥35,000 initial) must NOT say 小亏当赢
-    const overheated = {
+    // Rep 0 failure with ¥47,000 net profit (> ¥35,000 initial) must NOT say 小亏当赢
+    const collapsed = {
       ...base,
       day: 12,
       peakCash: 47,
-      stats: { cash: 47, rep: 100, hygiene: 60, sanity: 50 },
-      endingKey: 'rep_max' as const,
+      stats: { cash: 47, rep: 0, hygiene: 60, sanity: 50 },
+      endingKey: 'rep_zero' as const,
     };
-    expect(canRevive(overheated, pack)).toBe(true);
-    const summary = buildRunSummary(overheated, pack);
+    expect(canRevive(collapsed, pack)).toBe(true);
+    const summary = buildRunSummary(collapsed, pack);
     expect(summary.rankTitle).not.toContain('小亏');
     expect(summary.goldenReceipt).toBe(false);
 
-    // Revive uses rep_max tailored copy (not landlord rent copy!)
-    const revived = applyRevive(overheated, pack);
-    expect(revived.lastResolution?.eventTitle).toContain('分流外摆');
-    expect(revived.stats.rep).toBeLessThanOrEqual(70);
+    const revived = applyRevive(collapsed, pack);
+    expect(revived.stats.rep).toBeGreaterThanOrEqual(35);
     for (const k of STAT_KEYS) {
-      expect(revived.stats[k]).toBeGreaterThanOrEqual(34);
+      expect(revived.stats[k]).toBeGreaterThanOrEqual(35);
     }
   });
 });

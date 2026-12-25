@@ -21,7 +21,7 @@ function pickBotSide(state: GameState, pack: ShopPack, strategy: BotStrategy): '
     return lc >= rc ? 'left' : 'right';
   }
 
-  // Balanced bot tries to keep cash high while avoiding 0 / 100 traps
+  // Balanced bot tries to keep cash high while preventing any of the 4 stats from hitting 0
   const score = (eff: Partial<Record<'cash' | 'rep' | 'hygiene' | 'sanity', number>>) => {
     const s = state.stats;
     const cash = s.cash + (eff.cash ?? 0);
@@ -29,11 +29,11 @@ function pickBotSide(state: GameState, pack: ShopPack, strategy: BotStrategy): '
     const hyg = s.hygiene + (eff.hygiene ?? 0);
     const san = s.sanity + (eff.sanity ?? 0);
     const penalty =
-      (cash < 15 ? -60 : 0) +
-      (rep < 15 || rep > 85 ? -45 : 0) +
-      (hyg < 20 ? -50 : 0) +
-      (san < 15 || san > 85 ? -45 : 0);
-    return cash * 0.8 + penalty;
+      (cash < 18 ? -65 : 0) +
+      (rep < 18 ? -55 : 0) +
+      (hyg < 20 ? -55 : 0) +
+      (san < 18 ? -55 : 0);
+    return cash * 0.7 + (rep + hyg + san) * 0.15 + penalty;
   };
   return score(ev.left.effects) >= score(ev.right.effects) ? 'left' : 'right';
 }

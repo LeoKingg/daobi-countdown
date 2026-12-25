@@ -172,6 +172,8 @@ export interface GameState {
   flipsUsed: number;
   flipRefillsUsed: number;
   flipCooldownUntilDay: number;
+  rage: number;
+  rageMax: number;
   revivesLeft: number;
   revivedOnce: boolean;
   augments: string[];
